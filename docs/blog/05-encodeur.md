@@ -98,6 +98,10 @@ Sur 299 morceaux : Zimtohrli −0,7 % à chaque débit, les autres juges stables
 
 ![Figure 8 : la distance Zimtohrli de MULE à chaque étape de l'encodeur depuis le gel du format, à trois débits, 299 morceaux ; en tirets, Opus](fig/b5e-fig8-etapes.svg)
 
+## Le plus gros gain, le plus long à obtenir
+
+L'encodeur a rapporté plus que le format. Les étapes qui ont suivi le gel baissent la distance Zimtohrli de 11 à 14 %. Avant le gel, CMA-ES en avait déjà retiré 12 à 13 %. Chaque changement de format sur le bruit n'apportait que 1 à 3 %. Ces gains ont aussi demandé le plus de travail. Neuf campagnes sur 299 morceaux, jusqu'à 2 400 encodages chacune, ont jugé les réglages avec quatre juges. S'y ajoutent l'analyse des pires extraits et plusieurs écoutes ABX. Les cinq jours qui ont suivi le gel ont consommé plus de 10 000 encodages.
+
 ---
 
 ## Notes pour la relecture (à retirer avant publication)
@@ -116,5 +120,6 @@ Sur 299 morceaux : Zimtohrli −0,7 % à chaque débit, les autres juges stables
   - CMA-ES avant le gel : `docs/V4.md`, campagne M6 (ABX 44/96, `data/listen/m6z1/`).
   - CMA-ES après le gel : `B9-REPORT.md` §1 et §3 (2,4 / 1,2 / 2,3 % sur la recherche ; à 128 kb/s sur 300 morceaux, Zimtohrli −0,004 non significatif, PEAQ basique −0,043).
   - Exhale : `B9-REPORT.md` §11 et §16.
+- **Conclusion** : neuf rapports `data/campaign/report_*.md` ; 2 400 encodages pour `prPN` (`B9-REPORT.md` §16) ; « plus de 10 000 encodages » repris de l'ancien jet, à recompter.
 - **À sourcer avant publication** : la coupure de l'aigu d'Apple selon le débit, et la table `band_allocation` d'Opus à zéro dans les bandes hautes à bas débit.
 - **Figures** : `b5e-fig8-etapes` régénérée le 07/12 avec l'étape exhale (`tools/figs5_encodeur.py`). La figure « l'aigu divise les juges » (`b5e-fig6-aigu`) existe mais n'est plus dans le texte. L'ancien premier jet (3 200 mots) reste dans l'historique git.
