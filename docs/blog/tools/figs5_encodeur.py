@@ -233,21 +233,22 @@ def b5e_fig7_loi():
 
 def b5e_fig8_etapes():
     """Zimtohrli's distance at each encoder step since the format froze, 299 tracks, Opus dashed."""
-    steps = ["-q\n22/11", "niveleur\n23/11", "+ Opus\n24/11", "+ réalloc.\n25/11"]
-    z = {96: [6.16, 6.15, 5.86, 5.31], 128: [2.76, 2.76, 2.59, 2.47], 160: [1.40, 1.38, 1.32, 1.25]}
+    steps = ["-q\n22/11", "niveleur\n23/11", "+ Opus\n24/11", "+ réalloc.\n25/11", "+ exhale\n26/11"]
+    z = {96: [6.16, 6.15, 5.86, 5.31, 5.27], 128: [2.76, 2.76, 2.59, 2.47, 2.45],
+         160: [1.40, 1.38, 1.32, 1.25, 1.24]}
     opus = {96: 5.82, 128: 3.22, 160: 2.14}
     fig, axs = plt.subplots(1, 3, figsize=(13, 4.2))
     for a, (r, v) in zip(axs, z.items()):
-        a.plot(range(4), v, color=BLUE, lw=2.4, marker="o", ms=7)
+        a.plot(range(len(v)), v, color=BLUE, lw=2.4, marker="o", ms=7)
         a.axhline(opus[r], color=ORANGE, lw=2, ls="--")
         a.text(-0.3, opus[r], "Opus", color=ORANGE, va="bottom", ha="left", fontsize=11)
         for i, x in enumerate(v):
             a.annotate(fr(x, 2), (i, x), xytext=(0, 9), textcoords="offset points", ha="center",
                        fontsize=10.5, color=INK)
         a.set_title(f"{r} kb/s  ({(v[-1] / v[0] - 1) * 100:+.0f} %)".replace(".", ","), fontsize=13)
-        a.set_xticks(range(4))
-        a.set_xticklabels(steps, fontsize=10.5)
-        a.set_xlim(-0.4, 3.4)
+        a.set_xticks(range(len(v)))
+        a.set_xticklabels(steps, fontsize=9.5)
+        a.set_xlim(-0.4, len(v) - 0.6)
         lo, hi = min(v + [opus[r]]), max(v + [opus[r]])
         a.set_ylim(lo - 0.12 * (hi - lo), hi + 0.2 * (hi - lo))
     axs[0].set_ylabel("distance Zimtohrli (× 10 000)\nplus bas = mieux")
