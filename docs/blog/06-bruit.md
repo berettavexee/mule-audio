@@ -79,7 +79,7 @@ Fin novembre, le plus mauvais extrait de MULE était l'Ode pour la reine Marie d
 
 ## Impressionnant à l'œil, discret à l'oreille
 
-Sur un spectrogramme, le remplissage de bruit change tout. Les blancs des castagnettes disparaissent, le pavé de bruit d'ABBA aussi. La distance Zimtohrli ne gagne pourtant que quelques pour cent en moyenne : −1,9 à −3,2 % pour les ingrédients de la v4, −1,1 à −2,0 % pour le repliement. Les gros gains se concentrent sur quelques extraits, comme Garbage (−15 %). À l'écoute, je n'ai entendu ni la garde tonale ni la pente. La plupart de ces trous étaient déjà masqués pour l'oreille.
+Sur un spectrogramme, le remplissage de bruit est impressionnant. Pour peux qu'on ai choisie une échelle linéaire (Bark est plus representative), on a de gros blancs qui disparaissent. C'est très plaisant à l'œil, mais la distance Zimtohrli ne gagne que quelques pour cent en moyenne : −1,9 à −3,2 % pour la v4, −1,1 à −2,0 % pour le repliement en V5. Les gros gains se concentrent sur quelques extraits très mauvais, comme Garbage (−15 %) mais la médiane ne bouge pas. À l'écoute, je n'ai entendu ni la garde tonale ni la pente. La plupart de ces trous étaient déjà masqués pour l'oreille.
 
 ---
 
