@@ -191,13 +191,15 @@ Most of the documentation and logs are in French, my language.
 ## Building and using
 
 Requirements: a C99 compiler, Python 3 with numpy, scipy, soundfile, soxr and cffi
-(`requirements.txt`). For the evaluation: `opusenc`, `oggenc`, `ffmpeg`, and optionally
-[GstPEAQ](https://github.com/HSU-ANT/gstpeaq) and [ViSQOL](https://github.com/google/visqol).
+(`requirements.txt`). Tests and fuzzing use the development dependencies in
+`requirements-dev.txt` (including pytest). For the evaluation: `opusenc`, `oggenc`, `ffmpeg`, and
+optionally [GstPEAQ](https://github.com/HSU-ANT/gstpeaq) and [ViSQOL](https://github.com/google/visqol).
 
 ```sh
-python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements-dev.txt
 make                                    # build/libmule.so, build/mule-dec
 make test
+make fuzz FUZZ_SECONDS=30               # ASan/UBSan edge cases and a short fuzz smoke test
 
 tools/mule-enc in.flac out.mule         # 128 kb/s by default (VBR, each track drawn toward it)
 tools/mule-enc --bitrate 160 --title "..." --picture cover.jpg in.wav out.mule

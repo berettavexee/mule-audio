@@ -192,7 +192,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "cannot write %s\n", argv[a + 1]);
         goto done;
     }
-    wav_header(out, ch, 44100, (unsigned long)(total > 0 ? total : 0));
+    wav_header(out, ch, MULE_RATE, (unsigned long)(total > 0 ? total : 0));
     int16_t pcm[8 * MULE_F * 2];
     int64_t pos = 0, written = 0;
     for (long i = 2; i < npk; i++) {

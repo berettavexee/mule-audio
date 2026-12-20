@@ -54,6 +54,8 @@ Même structure que `OpusTags` (RFC 7845 §5.2), avec la signature `MULETags` :
 
 **Paquet clé** : avant sa première trame, le décodeur remet tout son état à zéro (§4). Après un saut dans le fichier, le décodeur ignore les paquets jusqu'au premier paquet clé, puis jette la sortie de la première trame de celui-ci : son recouvrement de la trame précédente manque.
 
+**Paquet endommagé** : l'API de référence entre automatiquement en mode recherche, comme après un saut. Les paquets suivants sont ignorés jusqu'au prochain paquet clé, dont la première trame est jetée. Les échantillons éventuellement déjà écrits dans le tampon de sortie avant l'erreur doivent être ignorés. Une capacité de sortie insuffisante est en revanche refusée avant le décodage, sans modifier l'état.
+
 ### Décodage rANS
 
 - état `x` sur 32 bits, probabilités sur 15 bits, `L = 2^16` ;

@@ -1,6 +1,7 @@
 /* The encoder on hostile inputs, under AddressSanitizer and UndefinedBehaviorSanitizer: NaN,
  * infinities, huge values, denormals, full-scale square waves, DC, a single sample, empty input,
- * at several qualities; each stream must decode (mule_dec_*) to finite 16-bit samples.
+ * at several qualities. Non-finite samples become silence; unrepresentable huge inputs must be
+ * rejected with -3. Every accepted stream must decode to finite 16-bit samples.
  * Built and run by tools/fuzz/enc_edge.sh. */
 #include <math.h>
 #include <stdio.h>
@@ -41,7 +42,7 @@ static int packets(const uint8_t *f, size_t n, const uint8_t **pk, int *len, int
     return np;
 }
 
-static int check(const char *name, const double *x, int64_t L, double q)
+static int check(const char *name, const double *x, int64_t L, double q, int expect_range_error)
 {
     mule_enc_params p;
     mule_enc_defaults(&p);
@@ -50,8 +51,16 @@ static int check(const char *name, const double *x, int64_t L, double q)
     size_t n, ab;
     int rc = mule_encode(x, L, &p, NULL, 0, &out, &n, &ab);
     if (rc) {
-        printf("%-16s q %5.1f: encoder refused (%d)\n", name, q, rc);
+        printf("%-16s q %5.1f: encoder refused (%d)%s\n", name, q, rc,
+               expect_range_error && rc == -3 ? " (expected)" : "");
+        if (expect_range_error)
+            return rc == -3 ? 0 : 1;
         return rc == -2 ? 0 : 1;
+    }
+    if (expect_range_error) {
+        fprintf(stderr, "%s: unrepresentable input was not rejected\n", name);
+        mule_free(out);
+        return 1;
     }
     enum { MAXP = 4096 };
     static const uint8_t *pk[MAXP];
@@ -110,10 +119,10 @@ int main(void)
                 x[2 * i + c] = v;
             }
         for (int k = 0; k < 3; k++)
-            fails += check(name, x, L, qs[k]);
+            fails += check(name, x, L, qs[k], kind == 3);
     }
     for (int64_t len = 0; len <= 3; len++)
-        fails += check(len ? "short" : "empty", x, len, -7.0);
+        fails += check(len ? "short" : "empty", x, len, -7.0, 0);
     free(x);
     printf("%s\n", fails ? "FAILURES" : "all streams decoded");
     return fails != 0;

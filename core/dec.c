@@ -1136,8 +1136,8 @@ static void decode_frame(mule_dec *d, int16_t *out)
 /* ---------------- API (mule.h) ---------------- */
 
 /* A decoder in caller-provided memory of at least mule_dec_size() bytes, from the MULEHead
- * packet h; NULL if the header is not one this decoder reads (version, channels, bands, initial
- * CDF table). */
+ * packet h; NULL if the header is not one this decoder reads (version, channels, rate, pre-skip,
+ * bands, initial CDF table). */
 mule_dec *mule_dec_init(void *mem, size_t size, const uint8_t *h, int len)
 {
     if (size < sizeof(mule_dec) || len < MULE_HEAD_LEN_V2 || memcmp(h, "MULEHead", 8))
@@ -1158,13 +1158,17 @@ mule_dec *mule_dec_init(void *mem, size_t size, const uint8_t *h, int len)
         flags = h[21];
     } else if (h[8] != 2 || len < MULE_HEAD_LEN_V2)
         return NULL;
-    if (h[9] != 2 || h[16] != MULE_NB || h[19] != mule_init_cdf_id)
+    int pre_skip = h[10] | h[11] << 8;
+    uint32_t rate = (uint32_t)h[12] | (uint32_t)h[13] << 8 |
+                    (uint32_t)h[14] << 16 | (uint32_t)h[15] << 24;
+    if (h[9] != 2 || pre_skip != MULE_PRE_SKIP || rate != MULE_RATE ||
+        h[16] != MULE_NB || h[19] != mule_init_cdf_id)
         return NULL;
     mule_dec *d = mem;
     memset(d, 0, sizeof *d);
     d->channels = h[9];
-    d->pre_skip = h[10] | h[11] << 8;
-    d->rate = (uint32_t)h[12] | (uint32_t)h[13] << 8 | (uint32_t)h[14] << 16 | (uint32_t)h[15] << 24;
+    d->pre_skip = pre_skip;
+    d->rate = rate;
     for (int st = 0; st < n; st++)
         for (int j = 0; j < 4; j++)
             d->tcq_next[st][j] = (uint8_t)mule_tcq_step_n(st, j, n, mule_tcq_mask(n));
@@ -1223,32 +1227,48 @@ void mule_dec_seek(mule_dec *d)
     memset(d->acc, 0, sizeof d->acc);
 }
 
+/* A damaged packet cannot be rolled back without a second decoder state. Enter seek mode instead:
+ * later packets are dropped until a key packet, whose first frame is dropped as after a seek. */
+static int packet_error(mule_dec *d, int error)
+{
+    mule_dec_seek(d);
+    return error;
+}
+
 /* One audio packet (spec 2): its header (key flag, frame count, a key packet's frame index), the
  * rANS initial state, then its frames decoded straight into pcm (interleaved, max_samples per
  * channel of room). Returns the samples per channel written, 0 for a packet dropped while
- * waiting for a key packet, -1 for a damaged packet, -2 if the rANS stream does not end where
- * the encoder's did (all words read, the initial state back). */
+ * waiting for a key packet, -1 for a damaged packet or insufficient output room, -2 if the rANS
+ * stream does not end where the encoder's did. A damaged packet enters seek mode; insufficient
+ * output room is rejected before decoding and leaves the state unchanged. Output written before
+ * an error must be ignored. */
 int mule_dec_packet(mule_dec *d, const uint8_t *p, int len, int16_t *pcm, int max_samples)
 {
     if (len < 5)
-        return -1;
+        return packet_error(d, -1);
     int key = p[0] & 1, nframes = (p[0] >> 1 & 7) + 1;
     const uint8_t *q = p + 1;
     if (key) {
         if (len < 9)
-            return -1;
+            return packet_error(d, -1);
         q += 4;                                 /* frame index: for players, not needed here */
     }
-    if (d->need_key) {
-        if (!key)
-            return 0;
+    if (q + 4 > p + len)
+        return packet_error(d, -1);
+    if (d->need_key && !key)
+        return 0;
+    int dropping = d->need_key && key;
+    int needed = nframes * MULE_F;
+    if (dropping && nframes > 1)
+        needed = (nframes - 1) * MULE_F;        /* the first frame is decoded but not returned */
+    if (max_samples < needed)
+        return -1;
+    if (dropping) {
         d->need_key = 0;
         d->drop_frames = 1;
     }
     if (key)
         reset_key(d);
-    if (q + 4 > p + len)
-        return -1;
     d->x = (uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16 | (uint32_t)q[3] << 24;
     d->p = q + 4;
     d->end = p + len;
@@ -1256,10 +1276,10 @@ int mule_dec_packet(mule_dec *d, const uint8_t *p, int len, int16_t *pcm, int ma
     int written = 0;
     for (int f = 0; f < nframes; f++) {
         if (written + MULE_F > max_samples)
-            return -1;
+            return packet_error(d, -1);         /* unreachable after the preflight above */
         decode_frame(d, pcm + (size_t)written * d->channels);
         if (d->err)
-            return -1;
+            return packet_error(d, -1);
         if (d->drop_frames) {
             d->drop_frames--;
             continue;                           /* overwritten by the next frame */
@@ -1267,6 +1287,6 @@ int mule_dec_packet(mule_dec *d, const uint8_t *p, int len, int16_t *pcm, int ma
         written += MULE_F;
     }
     if (d->x != (1u << 16) || d->p != d->end)
-        return -2;
+        return packet_error(d, -2);
     return written;
 }

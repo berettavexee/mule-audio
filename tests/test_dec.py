@@ -95,14 +95,54 @@ def test_seek_matches_continuous():
     assert np.array_equal(seeked, full[f0:f0 + len(seeked)])
 
 
+def test_damaged_packet_recovers_at_next_key():
+    """A damaged packet drops later packets until the next key, then matches a clean seek."""
+    x = signals()["sweep_mono"] + 0.05 * signals()["noise"]
+    data, _ = native.c_encode(x, E.Params(q_db=-9))
+    full, pk = decode(data)
+    audio = pk[2:]
+    nfr = [(p[0] >> 1 & 7) + 1 for p in audio]
+    starts = np.cumsum([0] + nfr)
+    keys = [i for i, p in enumerate(audio) if p[0] & 1]
+    target = 3
+    key = next(i for i in keys if i > target)
+    d = native.Decoder(pk[0])
+    for p in audio[:target]:
+        d.packet(p)
+    bad = bytearray(audio[target])
+    bad[len(bad) // 2] ^= 1
+    with pytest.raises(ValueError):
+        d.packet(bytes(bad))
+    for p in audio[target + 1:key]:
+        assert d.packet(p).shape == (0, 2)
+    seeked = np.concatenate([d.packet(p) for p in audio[key:]])
+    f0 = (starts[key] + 1) * 1024
+    assert np.array_equal(seeked, full[f0:f0 + len(seeked)])
+
+
+def test_short_output_buffer_preserves_state():
+    """Insufficient output room is refused before decoding, so the same packet can be retried."""
+    data, _ = native.c_encode(signals()["sine_lr"], E.Params(q_db=-9))
+    pk = [p for p, _ in oggfile.packets(data)]
+    packet = pk[2]
+    expected = native.Decoder(pk[0]).packet(packet)
+    d = native.Decoder(pk[0])
+    out = np.zeros((8 * 1024, 2), np.int16)
+    rc = native.lib.mule_dec_packet(d.p, packet, len(packet),
+                                    native.ffi.from_buffer("int16_t[]", out), 1023)
+    assert rc == -1
+    assert np.array_equal(d.packet(packet), expected)
+
+
 def test_rejects_unknown_header():
-    """Another version, another table of initial CDFs, a trellis size or a flag it does not know,
-    or a v5 header cut to v2's length, is refused"""
+    """An unknown version/table/trellis/flag, a wrong rate or pre-skip, or a truncated v5 header
+    is refused"""
     data, _ = native.c_encode(signals()["sine_lr"], E.Params(q_db=-9))
     h = bytearray(oggfile.packets(data)[0][0])
     assert h[8] == 5 and len(h) == 22 and h[20] == 6 and h[21] == 3
     native.Decoder(bytes(h))
-    for pos, val in ((8, 6), (8, 1), (19, h[19] ^ 1), (20, 2), (20, 7), (21, 4), (21, 128)):
+    for pos, val in ((8, 6), (8, 1), (10, h[10] ^ 1), (12, h[12] ^ 1), (19, h[19] ^ 1),
+                     (20, 2), (20, 7), (21, 4), (21, 128)):
         bad = bytearray(h)
         bad[pos] = val
         with pytest.raises(ValueError):
@@ -123,6 +163,13 @@ def test_damaged_input_samples():
     y, _ = decode(data)
     assert len(y) == len(decode(clean)[0])
     assert np.isfinite(y.astype(float)).all()
+
+
+def test_unrepresentable_input_is_rejected():
+    """Extreme finite samples cannot overflow the TCQ conversion or its escape table."""
+    x = signals()["sine_lr"] * 1e30
+    with pytest.raises(RuntimeError, match=r"mule_encode failed \(-3\)"):
+        native.c_encode(x, E.Params(q_db=-30))
 
 
 def test_state_size():

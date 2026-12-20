@@ -148,7 +148,7 @@ int ogg_write(const mule_enc_params *pr, const ops_t *o, const int64_t *fstart, 
     head[9] = 2;
     head[10] = MULE_PRE_SKIP & 255;
     head[11] = MULE_PRE_SKIP >> 8;
-    le32(head + 12, 44100);
+    le32(head + 12, MULE_RATE);
     head[16] = NB;
     head[17] = (uint8_t)pr->keyframe;
     head[18] = 4;

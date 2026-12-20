@@ -28,6 +28,7 @@
 #define MULE_AMAX         47            /* allocations: 0 (noise) .. MULE_AMAX (spec 5.2) */
 #define MULE_KEY_FRAMES   40
 #define MULE_PACKET_MAX   8192
+#define MULE_RATE         44100
 #define MULE_PRE_SKIP     1024
 #define MULE_HEAD_LEN     22            /* v3 to v5; v2: 20 */
 #define MULE_HEAD_LEN_V2  20
@@ -153,7 +154,10 @@ int mule_dec_channels(const mule_dec *d);
 int mule_dec_pre_skip(const mule_dec *d);
 /* Decodes one audio packet into pcm (interleaved int16, up to max_samples per channel).
  * Returns the samples per channel written (1024 per frame), 0 for a packet dropped while
- * waiting for a key packet after mule_dec_seek(), < 0 on error. */
+ * waiting for a key packet after mule_dec_seek(), < 0 on error. A damaged packet automatically
+ * enters seek mode: later packets return 0 until a key packet, whose first frame is dropped.
+ * Output written before an error must be ignored. Insufficient output room is rejected before
+ * decoding and leaves the state unchanged. */
 int mule_dec_packet(mule_dec *d, const uint8_t *p, int len, int16_t *pcm, int max_samples);
 /* After a jump in the stream: drop packets until a key packet, then its first frame. */
 void mule_dec_seek(mule_dec *d);

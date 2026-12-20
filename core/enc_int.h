@@ -48,6 +48,16 @@ static inline int ilog2(uint32_t v)
     return k;
 }
 
+/* Largest coefficient index representable by the format's 4-bit escape order and
+ * 15 raw bits: esc + (2^15 - 1) + (2^15 - 1). The Viterbi's candidates can lie
+ * six units beyond x, hence the eight-unit margin in coef_x_supported(). */
+#define MULE_COEF_MAG_MAX(esc) ((esc) + 65534)
+static inline int coef_x_supported(double x, int esc)
+{
+    double limit = 2.0 * MULE_COEF_MAG_MAX(esc) - 8.0;
+    return isfinite(x) && fabs(x) <= limit;
+}
+
 /* floor(a / b) for b > 0. */
 static inline int floor_div(int a, int b)
 {
@@ -109,7 +119,7 @@ typedef struct {
     int32_t *m;
     uint32_t *v;
     int64_t n, cap;
-    int err;                    /* an allocation failed: the operations are incomplete */
+    int err;                    /* 1: allocation failed; 2: unrepresentable coefficient */
     int esc;                    /* the coefficients' escape symbol: 7 (coef_a8), 15 (16 symbols) */
     mule_models *mr;            /* RD allocation: models tracked as the decoder adapts them */
     double bits;                /* the cost of the operations so far under the tracked models
@@ -118,6 +128,13 @@ typedef struct {
 
 /* Appends one operation, growing the arrays; on failure sets err (checked at the end). */
 int ops_add(ops_t *o, int32_t m, uint32_t v);
+
+/* Marks an input that cannot be represented by the bitstream, preserving an earlier error. */
+static inline void ops_range_error(ops_t *o)
+{
+    if (!o->err)
+        o->err = 2;
+}
 
 /* The cost in bits of a symbol under the tracked models, now (no update). */
 static inline double sym_bits(const ops_t *o, int stream, int ctx, int sym)
@@ -131,6 +148,8 @@ static inline double sym_bits(const ops_t *o, int stream, int ctx, int sym)
  * the decoder's will. */
 static inline void put(ops_t *o, int stream, int ctx, int sym)
 {
+    if (o->err)
+        return;
     ops_add(o, mule_stream_off[stream] + ctx, (uint32_t)sym);
     if (o->mr)
         o->bits += sym_bits(o, stream, ctx, sym);
@@ -141,6 +160,8 @@ static inline void put(ops_t *o, int stream, int ctx, int sym)
 /* `bits` raw bits of value v. */
 static inline void raw(ops_t *o, int bits, uint32_t v)
 {
+    if (o->err)
+        return;
     ops_add(o, -bits, v);
     o->bits += bits;
 }
@@ -225,9 +246,10 @@ typedef struct {
 } band_in;
 
 int tcq_viterbi_chain(const double *x, const double *w, const int *ac, int n, double c,
-                      const ops_t *o, const int64_t *pm, int64_t t1_0, int64_t t2_0, int ns,
+                      ops_t *o, const int64_t *pm, int64_t t1_0, int64_t t2_0, int ns,
                       int mask, int st0, int64_t *kout);
-void band_prep(const band_in *in, int a, double *xt, int64_t *pmv, int *ac, double *u, double *lam);
+int band_prep(const band_in *in, int a, double *xt, int64_t *pmv, int *ac, double *u, double *lam,
+              int esc);
 void band_code(const band_in *in, int a, int64_t *tail1, int64_t *tail2, ops_t *o, int emit,
                int *ycur, double *bits, double *noise, const int64_t *klev, int *tst_io);
 

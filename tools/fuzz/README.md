@@ -6,7 +6,8 @@ fuzzing, 300 by default).
 
 **The encoder on hostile inputs** (`enc_edge.c`, `enc_edge.sh`): NaN, infinities, values of
 1e30, denormals, full-scale squares, DC, clipping, an empty or one-sample input, at three
-qualities; each stream must decode in full.
+qualities. Non-finite samples become silence; unrepresentable huge inputs must be rejected with
+`-3`. Every accepted stream must decode in full.
 
 **The decoder, coverage-guided fuzzing** (`fuzz_dec.c`, `build.sh`, `mkseeds.py`): the decoder
 as the player builds it (`MULE_NO_MALLOC`), its edges counted through gcc's
@@ -23,7 +24,8 @@ cd work && ../build/fuzz/fuzz_dec corpus 1800 1      # 30 minutes, seed 1
 
 Findings (fixed; `eval/results/F-LOG.md`): a signed overflow in the
 fixed-point FFT on malformed streams; NaN input samples reaching an integer conversion in the
-encoder.
+encoder. A later sanitizer pass found an overflow and an out-of-bounds escape-table read on huge
+finite inputs; these are now rejected with `-3` before quantization.
 
 **The decoder under libFuzzer, differential** (`build_lf.sh`, clang): the same harness built as a
 libFuzzer target, sanitized, and every input decoded twice: by the reference build and by the

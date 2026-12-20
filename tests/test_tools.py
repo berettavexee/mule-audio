@@ -1,6 +1,7 @@
 """The encoder's tools: ReplayGain (BS.1770-4), Ogg comment rewriting (big packets over several
 pages, audio untouched), and mule-enc / mule-gain from the command line."""
 import os
+import re
 import subprocess
 import sys
 
@@ -71,6 +72,16 @@ def test_encoder_big_comment_packet():
     pk = oggfile.packets(data)
     assert oggfile.parse_comments(pk[1][0])[1][0][1] == "A" * 300_000
     assert pk[2][1] > 1 and len(oggfile.pages(data)) > 6
+
+
+def test_cli_version_matches_format():
+    """The CLI version cannot drift from the C format version."""
+    r = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_enc.py"), "--version"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    header = open(os.path.join(ROOT, "core", "mule.h")).read()
+    version = re.search(r"^#define MULE_VERSION\s+(\d+)", header, re.M).group(1)
+    assert r.stdout.strip() == f"mule-enc 1.0 (mule-audio, stream format v{version})"
 
 
 def test_cli(tmp_path):

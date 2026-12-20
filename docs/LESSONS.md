@@ -100,7 +100,8 @@ system coder (rANS, Jarek Duda's idea): a 32-bit state, 15-bit probabilities, re
 adapt its models exactly as the decoder will, then codes the symbols backwards; the decoder
 reads forwards with one multiplication and no division per symbol. A side effect I liked: a
 packet must end with the state back to its initial value and every word read, which gives a free
-integrity check, and a damaged packet is simply dropped.
+integrity check. A damaged packet automatically puts the reference decoder in seek mode, so
+decoding resumes at the next key packet instead of continuing from a poisoned adaptive state.
 - **135 adaptive models** (134 before v5), 15-bit CDFs adapted after every symbol as in AV1: fast at first,
   slower once a model has seen 16 then 32 symbols, every symbol keeping a minimum frequency so
   that nothing is ever impossible;

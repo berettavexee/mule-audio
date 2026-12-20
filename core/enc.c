@@ -117,6 +117,8 @@ void trace_add(const int32_t *rec)
 /* See enc_int.h. */
 int ops_add(ops_t *o, int32_t m, uint32_t v)
 {
+    if (o->err)
+        return -1;
     if (o->n == o->cap) {
         int64_t c = o->cap ? 2 * o->cap : 1 << 16;
         int32_t *nm = realloc(o->m, sizeof *nm * (size_t)c);
@@ -727,15 +729,19 @@ static void code_coefficients(const mule_enc_params *pr, const frame_t *f, const
                 continue;
             int ac, n = band_n(&f->grp[g], b);
             double u, lam;
-            band_prep(&bins[b], a[b], cx + m, cpm + m, &ac, &u, &lam);
+            if (band_prep(&bins[b], a[b], cx + m, cpm + m, &ac, &u, &lam, o->esc)) {
+                ops_range_error(o);
+                break;
+            }
             for (int i = 0; i < n; i++) {
                 cw[m + i] = u * u / bins[b].mtq;
                 cac[m + i] = ac;
             }
             m += n;
         }
-        tcq_viterbi_chain(cx, cw, cac, m, pr->tcq_rdl * pr->rd_lambda, o, cpm, *tail1, *tail2,
-                          pr->tcq_states, mule_tcq_mask(pr->tcq_states), 0, ck);
+        if (!o->err)
+            tcq_viterbi_chain(cx, cw, cac, m, pr->tcq_rdl * pr->rd_lambda, o, cpm, *tail1, *tail2,
+                              pr->tcq_states, mule_tcq_mask(pr->tcq_states), 0, ck);
     }
     int tst_run = 0;
     for (int b = 0; b < NB; b++) {
@@ -992,7 +998,7 @@ static int encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, i
         }
     }
     fstart[T] = o.n;
-    rc = o.err ? -1 : 0;
+    rc = o.err == 2 ? -3 : o.err ? -1 : 0;
 done:
     if (o.mr)
         mule_models_free(o.mr);
@@ -1022,9 +1028,12 @@ int mule_encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, int
         return -1;
     ops_t o = {0};
     int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
-    if (!fstart || encode_ops(pcm, L, pr, T, &o, fstart)) {
-        free(fstart);
+    if (!fstart)
         return -1;
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart);
+    if (rc) {
+        free(fstart);
+        return rc;
     }
     *model = o.m;
     *val = o.v;
@@ -1050,15 +1059,15 @@ int mule_encode_trace(const double *pcm, int64_t L, const mule_enc_params *pr, i
             free(*val);
             free(*frame_start);
         }
-        return -1;
+        return r ? r : -1;
     }
     *trace = t.r;
     *ntrace = t.n;
     return 0;
 }
 
-/* See mule_enc.h: the whole Ogg MULE file (enc_ogg.c). 0, or -1 (out of memory, bad settings),
- * -2 (a frame alone exceeds MULE_PACKET_MAX). */
+/* See mule_enc.h: the whole Ogg MULE file (enc_ogg.c). 0, -1 (out of memory, bad settings),
+ * -2 (a frame alone exceeds MULE_PACKET_MAX), -3 (an unrepresentable coefficient). */
 int mule_encode(const double *pcm, int64_t L, const mule_enc_params *pr,
                 const char *const *tags, int ntags, uint8_t **out, size_t *out_len,
                 size_t *audio_bytes)
@@ -1068,12 +1077,15 @@ int mule_encode(const double *pcm, int64_t L, const mule_enc_params *pr,
         return -1;
     ops_t o = {0};
     int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
-    if (!fstart || encode_ops(pcm, L, pr, T, &o, fstart)) {
-        free(fstart);
+    if (!fstart)
         return -1;
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart);
+    if (rc) {
+        free(fstart);
+        return rc;
     }
     o.esc = pr->coef_a8 ? 7 : 15;
-    int rc = ogg_write(pr, &o, fstart, T, L, tags, ntags, out, out_len, audio_bytes);
+    rc = ogg_write(pr, &o, fstart, T, L, tags, ntags, out, out_len, audio_bytes);
     free(o.m);
     free(o.v);
     free(fstart);

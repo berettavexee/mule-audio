@@ -169,7 +169,9 @@ typedef struct {
 
 void mule_enc_defaults(mule_enc_params *p);
 /* pcm: L interleaved stereo samples (double, full scale 1.0), 44.1 kHz. tags: "KEY=value".
- * Returns 0 and a malloc'd Ogg MULE file (free with mule_free), and the audio packet bytes. */
+ * Returns 0 and a malloc'd Ogg MULE file (free with mule_free), and the audio packet bytes.
+ * Errors: -1 (allocation or settings), -2 (a frame exceeds MULE_PACKET_MAX), -3 (a coefficient
+ * cannot be represented by the format; non-finite input samples are instead read as silence). */
 int mule_encode(const double *pcm, int64_t L, const mule_enc_params *p,
                 const char *const *tags, int ntags, uint8_t **out, size_t *out_len,
                 size_t *audio_bytes);

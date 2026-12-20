@@ -11,6 +11,7 @@ mule-gain."""
 import argparse
 import io
 import os
+import re
 import sys
 
 import numpy as np
@@ -20,7 +21,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "py"))
 from mule import native, oggfile, params, replaygain  # noqa: E402
 
-VERSION = "mule-enc 1.0 (mule-audio, stream format v2)"
+with open(os.path.join(ROOT, "core", "mule.h")) as header:
+    FORMAT_VERSION = re.search(r"^#define MULE_VERSION\s+(\d+)", header.read(), re.M).group(1)
+VERSION = f"mule-enc 1.0 (mule-audio, stream format v{FORMAT_VERSION})"
 Q_MIN, Q_MAX = -30.0, 6.0
 SOURCE_TAGS = ["title", "artist", "album", "date", "tracknumber", "genre", "comment"]
 
