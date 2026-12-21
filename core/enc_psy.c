@@ -404,9 +404,10 @@ static void opus_alloc(const mule_enc_params *pr, double kbps, double *T)
 /* Opus' band allocation (core/mule_enc.h, opa_mode, opa_ton_k). */
 void psy_opus(const mule_enc_params *pr, const double *P, const double *flat, double *mask)
 {
-    static double kb = -1, T[NB], T128[NB], sh[NB];
-    if (kb != pr->opa_kbps || pr->opa_mode == 2) {      /* (mode 2: opa_k may change) */
+    static double kb = -1, eta = -1, T[NB], T128[NB], sh[NB];
+    if (kb != pr->opa_kbps || eta != pr->opa_eta || pr->opa_mode == 2) {
         kb = pr->opa_kbps;
+        eta = pr->opa_eta;
         opus_alloc(pr, kb, T);
         opus_alloc(pr, 128.0, T128);
         double m = 0, n = 0;
@@ -419,6 +420,11 @@ void psy_opus(const mule_enc_params *pr, const double *P, const double *flat, do
             sh[b] = T[b] - T128[b] - m / n;
     }
     double q0 = -pr->rc_slope * log2(kb / pr->rc_r0), tq0 = pow(10, q0 / 10);
+    if (!isfinite(q0) || !isfinite(tq0) || tq0 <= 0) {
+        for (int b = 0; b < NB; b++)
+            mask[b] = NAN;                    /* rejected by alloc_from_masks before conversion */
+        return;
+    }
     double alpha = pr->opa_alpha;
     if (pr->opa_ton_k != 0) {
         double nfl = pr->fft_tonal ? pr->fft_noise_db : 5.5, ts = 0;

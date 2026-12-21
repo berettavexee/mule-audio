@@ -167,6 +167,8 @@ typedef struct {
     int alloc_trellis;
 } mule_enc_params;
 
+/* Encoder calls share process-global work, allocation-cache and tracing state: serialize calls
+ * from different threads. The Python binding serializes its public encoder entry points. */
 void mule_enc_defaults(mule_enc_params *p);
 /* pcm: L interleaved stereo samples (double, full scale 1.0), 44.1 kHz. tags: "KEY=value".
  * Returns 0 and a malloc'd Ogg MULE file (free with mule_free), and the audio packet bytes.
@@ -190,11 +192,36 @@ int mule_encode_ops(const double *pcm, int64_t L, const mule_enc_params *p, int3
  * alpha, group, key, previous Q, M/S (1) or L/R (0), then 0s.
  * Band record (every band of each coded channel and group, after its allocation): 2, op index,
  * frame, channel, block type, band, allocation a, M/S, group, 1000 log10 of the band's mask and
- * of its coded channel's power per coefficient, Q, the group's first and end window, then 0s. */
+ * of its coded channel's power per coefficient, Q, the group's first and end window, then 0s.
+ * mule_encode_analyze adds kind 3 after each coded band: op, frame, channel, block type, band,
+ * allocation, M/S, group, 1000 log10 of actual TCQ error/(mask*n), the same error/(mask*tq*n),
+ * n, then 0s. */
 #define MULE_TRACE_W 20
 int mule_encode_trace(const double *pcm, int64_t L, const mule_enc_params *p, int32_t **model,
                       uint32_t **val, int64_t *n, int64_t **frame_start, int *frames,
                       int32_t **trace, int64_t *ntrace);
+/* Experimental offline two-pass APIs; encoder only, no format change. qoffset has one additive
+ * q_db offset per frame, including the final padding frame: T = (L + 1023) / 1024 + 1.
+ * mule_encode_analyze also returns each frame's ideal bits and requires rd_lambda > 0. */
+int mule_encode_q(const double *pcm, int64_t L, const mule_enc_params *p, const double *qoffset,
+                  const char *const *tags, int ntags, uint8_t **out, size_t *out_len,
+                  size_t *audio_bytes);
+int mule_encode_analyze(const double *pcm, int64_t L, const mule_enc_params *p,
+                        const double *qoffset, int32_t **model, uint32_t **val, int64_t *n,
+                        int64_t **frame_start, int *frames, double **frame_bits,
+                        int32_t **trace, int64_t *ntrace);
+/* Experimental stereo encoder-only APIs; no format change. qoffset has two interleaved
+ * additive q_db offsets per frame (channel 0 then 1), hence 2*T values. stereo_mode, when
+ * non-NULL, has T values: 0 auto, 1 forced L/R, 2 forced M/S. */
+int mule_encode_qc(const double *pcm, int64_t L, const mule_enc_params *p,
+                   const double *qoffset, const uint8_t *stereo_mode,
+                   const char *const *tags, int ntags, uint8_t **out, size_t *out_len,
+                   size_t *audio_bytes);
+int mule_encode_analyze_c(const double *pcm, int64_t L, const mule_enc_params *p,
+                          const double *qoffset, const uint8_t *stereo_mode,
+                          int32_t **model, uint32_t **val, int64_t *n,
+                          int64_t **frame_start, int *frames, double **frame_bits,
+                          int32_t **trace, int64_t *ntrace);
 void mule_free(void *p);
 
 #endif

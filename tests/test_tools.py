@@ -2,15 +2,18 @@
 pages, audio untouched), and mule-enc / mule-gain from the command line."""
 import os
 import re
+import stat
 import subprocess
 import sys
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "py"), os.path.join(ROOT, "tools")]
 from mule import native, params as E, oggfile, replaygain  # noqa: E402
+import mule_enc  # noqa: E402
 
 PY = sys.executable
 
@@ -105,3 +108,109 @@ def test_cli(tmp_path):
     assert r.returncode == 0, r.stderr
     tags = dict(oggfile.parse_comments(oggfile.packets(out.read_bytes())[1][0])[1])
     assert tags["REPLAYGAIN_ALBUM_GAIN"] == tags["REPLAYGAIN_TRACK_GAIN"]
+
+
+def test_strict_ogg_parser_rejects_truncation_and_crc_damage():
+    data, _ = native.c_encode(tone(1), E.Params(q_db=-9))
+    with pytest.raises(ValueError, match="truncated|damaged"):
+        oggfile.parse(data[:-1], strict=True)
+    damaged = bytearray(data)
+    damaged[-1] ^= 1
+    with pytest.raises(ValueError, match="CRC"):
+        oggfile.parse(bytes(damaged), strict=True)
+    with pytest.raises(ValueError, match="truncated"):
+        oggfile.parse_comments(b"MULETags" + b"\xff\x00\x00\x00")
+
+
+def test_mule_gain_refuses_truncated_input_without_modifying_it(tmp_path):
+    data, _ = native.c_encode(tone(1), E.Params(q_db=-9))
+    path = tmp_path / "truncated.mule"
+    path.write_bytes(data[:-1])
+    result = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_gain.py"), str(path)],
+                            capture_output=True, text=True)
+    assert result.returncode != 0
+    assert path.read_bytes() == data[:-1]
+
+
+def test_mule_gain_preserves_mode_and_ignores_predictable_symlink(tmp_path):
+    data, _ = native.c_encode(tone(1), E.Params(q_db=-9))
+    path = tmp_path / "song.mule"
+    path.write_bytes(data)
+    path.chmod(0o600)
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"do not overwrite")
+    (tmp_path / "song.mule.tmp").symlink_to(victim)
+    result = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_gain.py"), "-q", str(path)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert victim.read_bytes() == b"do not overwrite"
+    assert oggfile.parse(path.read_bytes(), strict=True)[1]
+
+
+def test_mule_gain_track_only_preserves_album_tags(tmp_path):
+    tags = [("TITLE", "keep"), ("REPLAYGAIN_ALBUM_GAIN", "-7.00 dB"),
+            ("REPLAYGAIN_ALBUM_PEAK", "0.500000"), ("REPLAYGAIN_TRACK_GAIN", "old"),
+            ("REPLAYGAIN_TRACK_PEAK", "old")]
+    data, _ = native.c_encode(tone(1), E.Params(q_db=-9), tags)
+    path = tmp_path / "album.mule"
+    path.write_bytes(data)
+    result = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_gain.py"), "-q", str(path)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    items = dict(oggfile.parse_comments(oggfile.packets(path.read_bytes())[1][0])[1])
+    assert items["TITLE"] == "keep"
+    assert items["REPLAYGAIN_ALBUM_GAIN"] == "-7.00 dB"
+    assert items["REPLAYGAIN_ALBUM_PEAK"] == "0.500000"
+    assert items["REPLAYGAIN_TRACK_GAIN"] != "old" and items["REPLAYGAIN_TRACK_PEAK"] != "old"
+
+
+def test_mule_gain_validates_every_input_before_replacing_any(tmp_path):
+    data, _ = native.c_encode(tone(1), E.Params(q_db=-9))
+    first = tmp_path / "first.mule"
+    second = tmp_path / "second.mule"
+    first.write_bytes(data)
+    second.write_bytes(data[:-1])
+    result = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_gain.py"), "-a", "-q",
+                             str(first), str(second)], capture_output=True, text=True)
+    assert result.returncode != 0
+    assert first.read_bytes() == data and second.read_bytes() == data[:-1]
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_mule_gain_refuses_an_input_symlink(tmp_path):
+    data, _ = native.c_encode(tone(1), E.Params(q_db=-9))
+    target = tmp_path / "target.mule"
+    target.write_bytes(data)
+    link = tmp_path / "link.mule"
+    link.symlink_to(target)
+    result = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_gain.py"), "-q", str(link)],
+                            capture_output=True, text=True)
+    assert result.returncode != 0
+    assert target.read_bytes() == data and link.is_symlink()
+
+
+@pytest.mark.parametrize("bitrate", ["0", "-1", "nan", "inf"])
+def test_cli_rejects_invalid_bitrate_before_reading_input(tmp_path, bitrate):
+    result = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_enc.py"),
+                             "--bitrate", bitrate, str(tmp_path / "missing.wav"),
+                             str(tmp_path / "out.mule")], capture_output=True, text=True)
+    assert result.returncode != 0 and "bitrate must be positive and finite" in result.stderr
+
+
+@pytest.mark.parametrize("bitrate", ["1e308", "1e-308"])
+def test_cli_rejects_extreme_bitrate_before_reading_input(tmp_path, bitrate):
+    result = subprocess.run([PY, os.path.join(ROOT, "tools", "mule_enc.py"),
+                             "--bitrate", bitrate, str(tmp_path / "missing.wav"),
+                             str(tmp_path / "out.mule")], capture_output=True, text=True)
+    assert result.returncode != 0 and "outside the supported quality range" in result.stderr
+    assert "No such file" not in result.stderr and not (tmp_path / "out.mule").exists()
+
+
+def test_multichannel_downmix_keeps_71_surrounds_and_rejects_ambiguity():
+    x = np.zeros((1, 8))
+    x[0, 4] = x[0, 5] = x[0, 6] = x[0, 7] = 0.25
+    y = mule_enc.to_stereo(x)
+    assert np.all(y[0] > 0)
+    with pytest.raises(ValueError, match="ambiguous"):
+        mule_enc.to_stereo(np.zeros((1, 4)))

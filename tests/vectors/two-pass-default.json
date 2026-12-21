@@ -1,0 +1,57 @@
+{
+  "cases": {
+    "short": {
+      "actual_kbps": 222.24,
+      "audio_bytes": 2778,
+      "dp_cost": 0.9493853179401145,
+      "ogg_sha256": "f929dd51afecef5f933fcebd16f2e26f301008abd05abff35c4f6fcf86c8b51c",
+      "predicted_bits": 22120.048377643747,
+      "rate_weight": 0.004096,
+      "rate_weight_start": 0.004096,
+      "reanalysis_bits": 22120.048377643747,
+      "samples": null,
+      "selected_offsets_db": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "signal": "test_two_pass.signal(0.1)",
+      "target_ideal_bits": 12800.0
+    },
+    "tiny": {
+      "actual_kbps": 24108.0,
+      "audio_bytes": 205,
+      "dp_cost": 0.002310904684327968,
+      "ogg_sha256": "1298fdbeec803f3576b75a041eb1a3af421f22455dd9e6adc444057b7ae1c478",
+      "predicted_bits": 1569.852928504486,
+      "rate_weight": 0.0,
+      "rate_weight_start": 0.0,
+      "reanalysis_bits": 1569.852928504486,
+      "samples": [
+        [
+          0.1,
+          -0.1
+        ],
+        [
+          0.2,
+          -0.2
+        ],
+        [
+          -0.3,
+          0.3
+        ]
+      ],
+      "selected_offsets_db": [
+        1.0,
+        1.0
+      ],
+      "signal": null,
+      "target_ideal_bits": 8.70748299319728
+    }
+  },
+  "source": "default path_iterations=0 policy; pre-pathsearch target association restored",
+  "target_association": "target * 1000 * len(x) / 44100"
+}

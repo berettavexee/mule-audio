@@ -210,7 +210,7 @@ typedef char mule_dec_state_fits[sizeof(struct mule_dec_state) <= MULE_DEC_STATE
 /* The next 16-bit little-endian word of the packet; sets err past its end. */
 static uint16_t rd16(mule_dec *d)
 {
-    if (d->p + 2 > d->end) {
+    if (d->p > d->end || d->end - d->p < 2) {  /* do not form a pointer past one-past-the-end */
         d->err = 1;
         return 0;
     }
@@ -812,7 +812,6 @@ static void imdct(mule_dec *d, const int32_t *X, int32_t *ylo, int32_t *yhi, int
     /* post-rotation and unfolding together; out[j] (j = 4q .. 4q+3) goes to two outputs:
      *   j even (2t): y[n4 + t] = -g out, y[n4 - 1 - t] = g out
      *   j odd (2t + 1): y[3 n4 + t] = g out, y[3 n4 - 1 - t] = g out */
-    int32_t *h = yhi - m;
     for (int q = 0; q < n4 / 2; q++) {
         int k = n4 - 1 - q;
         int32_t fr = re[q], fi = im[q], c = w[2 * q], s = w[2 * q + 1];
@@ -823,14 +822,20 @@ static void imdct(mule_dec *d, const int32_t *X, int32_t *ylo, int32_t *yhi, int
         int32_t o3 = post_gain((smul64(gi, c2) - smul64(gr, s2)) >> 30, g);
         ylo[n4 + 2 * q] = -o0;
         ylo[n4 - 1 - 2 * q] = o0;
-        h[3 * n4 + 2 * q] = o1;
-        h[3 * n4 - 1 - 2 * q] = o1;
+        yhi[n4 + 2 * q] = o1;
+        yhi[n4 - 1 - 2 * q] = o1;
         ylo[n4 + 2 * q + 1] = -o2;
         ylo[n4 - 2 - 2 * q] = o2;
-        h[3 * n4 + 2 * q + 1] = o3;
-        h[3 * n4 - 2 - 2 * q] = o3;
+        yhi[n4 + 2 * q + 1] = o3;
+        yhi[n4 - 2 - 2 * q] = o3;
     }
     PROF(4);
+}
+
+/* Two's-complement accumulator addition without signed-overflow undefined behavior. */
+static inline int32_t acc_add(int32_t a, int32_t b)
+{
+    return (int32_t)((uint32_t)a + (uint32_t)b);
 }
 
 /* The frame's overlap-add (spec 6), per channel: the previous long block's falling half (its
@@ -847,25 +852,25 @@ static void synth(mule_dec *d, int type)
             const int32_t *sl = s == 1024 ? fx_slope1024 : fx_slope128;
             const int32_t *p = d->pend[c];
             for (int i = 0; i < z; i++)         /* window 1, then the slope read backwards */
-                acc[i] += p[i];
+                acc[i] = acc_add(acc[i], p[i]);
             for (int i = z; i < z + s; i++)
-                acc[i] += (int32_t)(smul64(p[i], sl[z + s - 1 - i]) >> 31);
+                acc[i] = acc_add(acc[i], (int32_t)(smul64(p[i], sl[z + s - 1 - i]) >> 31));
         }                                       /* (window 0 beyond: nothing) */
         if (!cur_short) {
             imdct(d, d->X[c], y, d->pend[c], MULE_F);
             int s = prev_short ? 128 : 1024, z = (MULE_F - s) / 2;
             const int32_t *sl = s == 1024 ? fx_slope1024 : fx_slope128;
             for (int i = z; i < z + s; i++)
-                acc[i] += (int32_t)(smul64(y[i], sl[i - z]) >> 31);
+                acc[i] = acc_add(acc[i], (int32_t)(smul64(y[i], sl[i - z]) >> 31));
             for (int i = z + s; i < MULE_F; i++)
-                acc[i] += y[i];
+                acc[i] = acc_add(acc[i], y[i]);
         } else {
             for (int k = 0; k < MULE_N_SUB; k++) {
                 imdct(d, d->X[c] + 128 * k, y, y + 128, 128);
                 int o = MULE_SHORT_OFF + 128 * k;
                 for (int i = 0; i < MULE_N_SHORT; i++) {
                     int32_t wv = i < 128 ? fx_slope128[i] : fx_slope128[MULE_N_SHORT - 1 - i];
-                    acc[o + i] += (int32_t)(smul64(y[i], wv) >> 31);
+                    acc[o + i] = acc_add(acc[o + i], (int32_t)(smul64(y[i], wv) >> 31));
                 }
             }
         }
@@ -875,7 +880,7 @@ static void synth(mule_dec *d, int type)
 /* A Q24 accumulator value as a 16-bit sample: rounded, saturated. */
 static int16_t to_sample(int32_t v)
 {
-    int32_t s = (v + (1 << 8)) >> 9;
+    int64_t s = ((int64_t)v + (1 << 8)) >> 9;
     return (int16_t)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s));
 }
 
@@ -1244,7 +1249,7 @@ static int packet_error(mule_dec *d, int error)
  * an error must be ignored. */
 int mule_dec_packet(mule_dec *d, const uint8_t *p, int len, int16_t *pcm, int max_samples)
 {
-    if (len < 5)
+    if (len < 5 || len > MULE_PACKET_MAX)
         return packet_error(d, -1);
     int key = p[0] & 1, nframes = (p[0] >> 1 & 7) + 1;
     const uint8_t *q = p + 1;

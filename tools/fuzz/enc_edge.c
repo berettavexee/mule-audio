@@ -3,6 +3,7 @@
  * at several qualities. Non-finite samples become silence; unrepresentable huge inputs must be
  * rejected with -3. Every accepted stream must decode to finite 16-bit samples.
  * Built and run by tools/fuzz/enc_edge.sh. */
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,6 +124,12 @@ int main(void)
     }
     for (int64_t len = 0; len <= 3; len++)
         fails += check(len ? "short" : "empty", x, len, -7.0, 0);
+    const double extreme[] = {1e200, DBL_MAX, -DBL_MAX};
+    for (unsigned k = 0; k < sizeof extreme / sizeof *extreme; k++) {
+        for (int64_t i = 0; i < 2 * L; i++)
+            x[i] = extreme[k];
+        fails += check("extreme_finite", x, L, -30.0, 1);
+    }
     free(x);
     printf("%s\n", fails ? "FAILURES" : "all streams decoded");
     return fails != 0;

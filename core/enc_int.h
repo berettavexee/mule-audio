@@ -10,6 +10,7 @@
 #ifndef MULE_ENC_INT_H
 #define MULE_ENC_INT_H
 
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -124,6 +125,7 @@ typedef struct {
     mule_models *mr;            /* RD allocation: models tracked as the decoder adapts them */
     double bits;                /* the cost of the operations so far under the tracked models
                                  * (when mr: the rate leveler, rc_k) */
+    double analysis_bits;       /* experimental analysis only: costs kept out of the legacy leveler */
 } ops_t;
 
 /* Appends one operation, growing the arrays; on failure sets err (checked at the end). */

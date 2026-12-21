@@ -1,0 +1,36 @@
+{
+  "build_manifest_sha256": "3d5fd48c263e1dc058e7f0b6cf2042bbf57691dd61c9283f78c91898bb8c53af",
+  "campaign_config_sha256": "a1c1d29fde85b12ccd87239012bfdb4e674486ca97c4ece023cbe4eba6855fd0",
+  "campaign_runner_sha256": "dfbd3295d2cae33b5bd3897e9bfbff31ef7b2ba6ac21cc0ea00728ab5752fd9f",
+  "corpus_version": "0.1.1",
+  "created_at": "2026-12-20T17:58:34.169724+00:00",
+  "ffmpeg_version": "ffmpeg version n9.0.2-17-g2a571b6068-20260930 Copyright (c) 2000-2026 the FFmpeg developers",
+  "frozen_before_test": false,
+  "libmule_sha256": "e4306f180dfad231a1ec04bb181892aabcd67d24bcc068835f042cbf012825ee",
+  "manifest_sha256": "b2c50efc872012a3256f04e2db04f5b63cd68deede5eafa279c2f1943bf29edb",
+  "metric_versions": {
+    "PEAQ": "not installed; fields deliberately empty",
+    "ViSQOL": "not installed; not a raw.csv column",
+    "Zimtohrli/pyohrli": "not installed; field deliberately empty",
+    "eval/metrics.py_sha256": "b34633ead236560a8d22757892633868cbcb08634e28c07c489d331dc1023a70",
+    "eval/refcodecs.py_sha256": "6d963bf45b5eea0d2511fde80d2279a6db43fcfef6a5d082005bd5dd87ce7faa",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "soundfile": "0.14.0",
+    "soxr_python": "1.2.0"
+  },
+  "mule_commit": "6c1d70dd36dbf63f6942f5eefecb35e50ff3faca",
+  "mule_decoder_sha256": "99af846654a162bebc86f7310e18fe4127307ec9413c758845c6783b15ce945c",
+  "mule_params_json_sha256": "2c2c0da07d52d5ee928d4ea7a8a5278fe95c4e2ed8362b888b3e2c644b9abe8f",
+  "mule_source_clean_at_head": true,
+  "notes": "Preflight uses dev only; train is untouched. Test is opened only when this file has frozen_before_test=true. Apple AAC is not run. Internal SNR/NMR are objective regression metrics, not listening results; NMR is not a validated quality score.",
+  "opus_version": "opusenc opus-tools 0.2 (using libopus 1.6.1)",
+  "platform": "Linux-7.0.0-44-generic-x86_64-inconnu-with-glibc2.43",
+  "python_version": "3.14.4",
+  "reference_codecs": [
+    "MULE",
+    "Opus"
+  ],
+  "schema_version": 1,
+  "soxr_version": "1.2.0"
+}

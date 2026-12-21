@@ -1,0 +1,39 @@
+{
+  "bootstrap_repetitions": 10000,
+  "bootstrap_seed": 2026,
+  "configs": {
+    "mule": [
+      "mule_0",
+      "mule_-1",
+      "mule_-2.5",
+      "mule_-4",
+      "mule_-6",
+      "mule_-7.5",
+      "mule_-9",
+      "mule_-11",
+      "mule_-13"
+    ],
+    "opus": [
+      "opusnd_72",
+      "opusnd_80",
+      "opusnd_88",
+      "opusnd_96",
+      "opusnd_128",
+      "opusnd_160",
+      "opusnd_176"
+    ]
+  },
+  "corpus": "mule-public-pilot",
+  "corpus_version": "0.1.1",
+  "evaluation_split": "test",
+  "opus": "opusenc --music --vbr; opusdec --rate 44100 --no-dither",
+  "preflight_split": "dev",
+  "rate_definition": "audio payload only; Ogg framing and header packets excluded",
+  "rates_kbps": [
+    96.0,
+    128.0,
+    160.0
+  ],
+  "schema_version": 1,
+  "unused_split": "train"
+}

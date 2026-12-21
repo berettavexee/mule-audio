@@ -92,6 +92,7 @@ void mule_enc_defaults(mule_enc_params *p)
 /* ---------------------------------------------------------------- measurement trace */
 
 trace_t *mule_enc_trace;
+int mule_enc_trace_worst;       /* experimental analysis: add actual coded-band error records */
 
 /* See enc_int.h. */
 void trace_add(const int32_t *rec)
@@ -181,7 +182,7 @@ typedef struct {
     double Y[2][F];                     /* the coded vectors (M/S or L/R) */
     int Q[2][MULE_N_SUB][NB];           /* energies (spec 5.1: 1.5 dB steps) */
     int ai;                             /* energy prediction weight, index in ALPHAS */
-    double tq;                          /* the noise target relative to the mask, 10^(q_db/10) */
+    double tq[2];                       /* per-coded-channel noise target relative to the mask */
 } frame_t;
 
 /* The mask that band b's noise must stay under in channel c, group g (in M/S, the lower of the
@@ -436,37 +437,54 @@ static void choose_alpha(const state_t *s, frame_t *f)
 /* The allocations of channel c, group g, from the masks: the step that puts the band's noise at
  * the mask times tq; 0 (noise filling) where the mask is above the band's energy; then the
  * hysteresis (a change of at most alloc_hyst from the previous frame is not made). */
-static void alloc_from_masks(const mule_enc_params *pr, const frame_t *f, const state_t *s, int c,
-                             int g, const int *q, int *a)
+static int allocation_clamp(double av, int *out)
+{
+    if (isnan(av))
+        return -1;
+    *out = av < 0 ? 0 : av > MULE_AMAX ? MULE_AMAX : (int)av;
+    return 0;
+}
+
+static int alloc_from_masks(const mule_enc_params *pr, const frame_t *f, const state_t *s, int c,
+                            int g, const int *q, int *a)
 {
     const int *ap = s->aprev[c];
     int zh = (pr->zh_db > 0 || pr->zh_keep_db > 0) && !f->key;
     for (int b = 0; b < NB; b++) {
         a[b] = 0;
         double rms = pow(2.0, q[b] / 4.0);
-        double target = band_mask(f, c, g, b) * f->tq;
+        double target = band_mask(f, c, g, b) * f->tq[c];
         if (q[b] <= MULE_QMIN)
             continue;
+        if (!isfinite(rms) || rms <= 0 || !isfinite(target) || target < 0)
+            return -1;
+        if (target == 0) {
+            a[b] = MULE_AMAX;
+            continue;
+        }
         if (zh) {                               /* m: the band's energy over its noise target, dB */
             double m = 10 * log10(rms * rms / target);
             if (ap[b] == 0 ? m <= pr->zh_db : m <= -pr->zh_keep_db)
                 continue;                       /* noise-filled (a = 0) */
             double av = nearbyint(MULE_A0 - 2 * log2(12 * target / (rms * rms)));
-            a[b] = av < 1 ? 1 : av > MULE_AMAX ? MULE_AMAX : (int)av;
+            if (av < 1)
+                av = 1;
+            if (allocation_clamp(av, &a[b]))
+                return -1;
             continue;
         }
         if (target >= rms * rms)
             continue;                           /* noise-filled (a = 0) */
         double D = sqrt(12 * target) / rms;
         double av = nearbyint(MULE_A0 - 4 * log2(D));
-        if (av < 0) av = 0;
-        if (av > MULE_AMAX) av = MULE_AMAX;
-        a[b] = (int)av;
+        if (allocation_clamp(av, &a[b]))
+            return -1;
     }
     if (pr->alloc_hyst && !f->key)
         for (int b = 0; b < NB; b++)
             if (a[b] > 0 && ap[b] > 0 && abs(a[b] - ap[b]) <= pr->alloc_hyst)
                 a[b] = ap[b];
+    return 0;
 }
 
 /* The power of band b's strongest coded coefficient (channel c, group g); *sum: the band's total
@@ -535,7 +553,7 @@ static void tonal_guard(const mule_enc_params *pr, const frame_t *f, int c, int 
             continue;
         if (pr->tg == 2)
             q[b] = MULE_QMIN;
-        else if (peak >= band_mask(f, c, g, b) * f->tq * pow(10, -pr->tg_db / 10))
+        else if (peak >= band_mask(f, c, g, b) * f->tq[c] * pow(10, -pr->tg_db / 10))
             a[b] = pr->tg_a;
     }
 }
@@ -553,10 +571,15 @@ static void alloc_rd(const mule_enc_params *pr, const frame_t *f, const state_t 
         if (q[b] <= MULE_QMIN || a[b] == 0)
             continue;
         double rms = pow(2.0, q[b] / 4.0);
-        double mk = band_mask(f, c, g, b);
+        double mk = band_mask(f, c, g, b), mtq = mk * f->tq[c];
         int n = band_n(&f->grp[g], b);
+        double scale = mtq * n;
+        if (!isfinite(mtq) || mtq <= 0 || n <= 0 || !isfinite(scale) || scale <= 0) {
+            o->err = 2;
+            return;
+        }
         band_in in = {f->Y[c], &f->grp[g], b, f->type, inter_ok && s->along[c][b] > 0, 0, s->ylong[c],
-                      rms, 0.0, pr->tcq_lam, mk * f->tq, pr, NULL};
+                      rms, 0.0, pr->tcq_lam, mtq, pr, NULL};
         double best = 1e300;
         int besta = a[b];
         int64_t bt1 = t1, bt2 = t2;
@@ -569,7 +592,11 @@ static void alloc_rd(const mule_enc_params *pr, const frame_t *f, const state_t 
             band_code(&in, cand, &c1, &c2, o, 0, NULL, &bits, &noise, NULL, NULL);
             int d = cand - ap[b];
             bits += sym_bits(o, MULE_S_ALLOC, band_class(b) + 3, d >= -7 && d <= 7 ? d + 7 : 15);
-            double j = noise / (mk * f->tq * n) + pr->rd_lambda * bits / n;
+            double j = noise / scale + pr->rd_lambda * bits / n;
+            if (!isfinite(j)) {
+                o->err = 2;
+                return;
+            }
             if (j < best - TIE_EPS) {
                 best = j;
                 besta = cand;
@@ -591,7 +618,7 @@ static void alloc_rd_trellis(const mule_enc_params *pr, const frame_t *f, const 
 {
     const int *ap = s->aprev[c];
     double J[3], nJ[3];
-    int val[3], nval[3], ns = 1, back[NB][3], vals[NB][3], nst[NB];
+    int val[3], nval[3], ns = 1, back[NB][3], vals[NB][3];
     int64_t T1[3], T2[3], nT1[3], nT2[3];
     J[0] = 0;
     val[0] = ap[0];                             /* the frequency mode's reference of band 0 */
@@ -605,13 +632,20 @@ static void alloc_rd_trellis(const mule_enc_params *pr, const frame_t *f, const 
                     cands[nn++] = cand;
         } else
             cands[nn++] = a[b];
-        double rms = pow(2.0, q[b] / 4.0), mk = band_mask(f, c, g, b);
+        double rms = pow(2.0, q[b] / 4.0), mk = band_mask(f, c, g, b), mtq = mk * f->tq[c];
         int n = band_n(&f->grp[g], b);
+        double scale = mtq * n;
+        if (coded && (!isfinite(mtq) || mtq <= 0 || n <= 0 || !isfinite(scale) || scale <= 0)) {
+            o->err = 2;
+            return;
+        }
         for (int k = 0; k < nn; k++) {
             int cand = cands[k];
             nJ[k] = 1e300;
             nval[k] = cand;
             for (int p = 0; p < ns; p++) {
+                if (J[p] >= 1e300)
+                    continue;                   /* unreachable: tails and back pointer are indeterminate */
                 int64_t c1 = T1[p], c2 = T2[p];
                 double cost = 0;
                 int dt = cand - ap[b], df = cand - val[p];
@@ -620,40 +654,54 @@ static void alloc_rd_trellis(const mule_enc_params *pr, const frame_t *f, const 
                 double abits = bt < bf ? bt : bf;
                 if (coded) {
                     band_in in = {f->Y[c], &f->grp[g], b, f->type, inter_ok && s->along[c][b] > 0, 0,
-                                  s->ylong[c], rms, 0.0, pr->tcq_lam, mk * f->tq, pr, NULL};
+                                  s->ylong[c], rms, 0.0, pr->tcq_lam, mtq, pr, NULL};
                     in.e = in.inter ? s->qlong[c][b] - q[b] + cand - s->along[c][b] : 0;
                     double bits, noise;
                     band_code(&in, cand, &c1, &c2, o, 0, NULL, &bits, &noise, NULL, NULL);
-                    cost = noise / (mk * f->tq * n) + pr->rd_lambda * (bits + abits) / n;
+                    if (o->err)
+                        return;
+                    cost = noise / scale + pr->rd_lambda * (bits + abits) / n;
                 } else
                     cost = pr->rd_lambda * abits / (n > 0 ? n : 1);
-                if (J[p] + cost < nJ[k] - TIE_EPS) {
-                    nJ[k] = J[p] + cost;
+                double total = J[p] + cost;
+                if (isfinite(total) && total < nJ[k] - TIE_EPS) {
+                    nJ[k] = total;
                     back[b][k] = p;
                     nT1[k] = c1;
                     nT2[k] = c2;
                 }
             }
         }
+        int any = 0;
         for (int k = 0; k < nn; k++) {
             J[k] = nJ[k];
             val[k] = nval[k];
             vals[b][k] = nval[k];
-            T1[k] = nT1[k];
-            T2[k] = nT2[k];
+            if (nJ[k] < 1e300) {
+                any = 1;
+                T1[k] = nT1[k];
+                T2[k] = nT2[k];
+            } else
+                T1[k] = T2[k] = 0;
+        }
+        if (!any) {
+            o->err = 2;
+            return;
         }
         ns = nn;
-        nst[b] = nn;
     }
-    int k = 0;
-    for (int i = 1; i < ns; i++)
-        if (J[i] < J[k] - TIE_EPS)
+    int k = -1;
+    for (int i = 0; i < ns; i++)
+        if (J[i] < 1e300 && (k < 0 || J[i] < J[k] - TIE_EPS))
             k = i;
+    if (k < 0) {
+        o->err = 2;
+        return;
+    }
     for (int b = NB - 1; b >= 0; b--) {
         a[b] = vals[b][k];
         k = back[b][k];
     }
-    (void)nst;
 }
 
 /* The energies of channel c, group g (spec 5.1): residuals from the prediction (weight alpha
@@ -712,7 +760,7 @@ static void code_coefficients(const mule_enc_params *pr, const frame_t *f, const
         int inter = inter_ok && s->along[c][b] > 0;
         bins[b] = (band_in){f->Y[c], &f->grp[g], b, f->type, inter,
                             inter ? s->qlong[c][b] - q[b] + a[b] - s->along[c][b] : 0, s->ylong[c],
-                            rms, 0.0, pr->tcq_lam, band_mask(f, c, g, b) * f->tq, pr,
+                            rms, 0.0, pr->tcq_lam, band_mask(f, c, g, b) * f->tq[c], pr,
                             b >= MULE_NF_START ? nf_acc : NULL};
     }
     int chain = pr->tcq_chain && pr->tcq_rd && o->mr;
@@ -747,8 +795,19 @@ static void code_coefficients(const mule_enc_params *pr, const frame_t *f, const
     for (int b = 0; b < NB; b++) {
         if (q[b] <= MULE_QMIN || a[b] == 0)
             continue;
-        band_code(&bins[b], a[b], tail1, tail2, o, 1, ycur, NULL, NULL, chain ? ck + cstart[b] : NULL,
+        double bn = 0.0;
+        band_code(&bins[b], a[b], tail1, tail2, o, 1, ycur, NULL,
+                  mule_enc_trace_worst ? &bn : NULL, chain ? ck + cstart[b] : NULL,
                   pr->tcq_chain ? &tst_run : NULL);
+        if (mule_enc_trace_worst) {           /* actual TCQ error, for the offline worst-case DP */
+            double mask = band_mask(f, c, g, b);
+            int n = band_n(&f->grp[g], b);
+            int32_t rec[MULE_TRACE_W] = {3, clip32(o->n), mule_enc_trace->frame, c, f->type, b, a[b],
+                                         f->ms[b], g, (int32_t)lround(1000 * log10(bn / (mask * n) + 1e-30)),
+                                         (int32_t)lround(1000 * log10(bn / (bins[b].mtq * n) + 1e-30)), n,
+                                         0, 0, 0, 0, 0, 0, 0, 0};
+            trace_add(rec);
+        }
     }
 }
 
@@ -758,11 +817,15 @@ static void code_coefficients(const mule_enc_params *pr, const frame_t *f, const
  * nf_off_db; 0 (no noise) below -25.5 dB or without zeros. */
 static int nf_level(const mule_enc_params *pr, const double *nf_acc)
 {
+    if (!isfinite(nf_acc[0]) || !isfinite(nf_acc[1]))
+        return -1;
     if (nf_acc[1] <= 0 || nf_acc[0] <= 0)
         return 0;
     double db = 10 * log10(nf_acc[0] / nf_acc[1]) + pr->nf_off_db - 20 * log10(0.5);
     double n = 1 - db / 3;
-    if (n > 7.5)
+    if (!isfinite(db) || !isfinite(n))
+        return -1;
+    if (n >= 7.5)
         return 0;
     return n < 1 ? 1 : (int)lround(n);
 }
@@ -773,10 +836,24 @@ static int nf_level(const mule_enc_params *pr, const double *nf_acc)
  * energies, allocations and coefficients. key: the first frame of a key packet (predictions
  * reset). */
 static void encode_frame(const mule_enc_params *pr, const psy_t *psy_l, const psy_t *psy_s,
-                         int type, int key, double X[2][F], double PW[2][F], state_t *s, ops_t *o)
+                         int type, int key, double X[2][F], double PW[2][F], state_t *s, ops_t *o,
+                         const double *qchannel)
 {
-    static frame_t fr;                          /* large: not on the stack */
+    static frame_t fr;                          /* large: not on the stack; calls are serialized */
     frame_t *f = &fr;
+    double tq[2];
+    if (qchannel) {
+        for (int c = 0; c < 2; c++)
+            tq[c] = pow(10, (pr->q_db + qchannel[c] + (type ? pr->short_db : 0.0)) / 10);
+    } else {                                    /* legacy shared target, same arithmetic as before */
+        double shared = pow(10, (pr->q_db + (type ? pr->short_db : 0.0)) / 10);
+        tq[0] = tq[1] = shared;
+    }
+    for (int c = 0; c < 2; c++)
+        if (!isfinite(tq[c]) || tq[c] <= 0) {
+            o->err = 1;
+            return;
+        }
     f->type = type;
     f->key = key;
     frame_groups(pr, X, f, o);
@@ -788,7 +865,8 @@ static void encode_frame(const mule_enc_params *pr, const psy_t *psy_l, const ps
     for (int b = 0; b < NB; b++)
         put(o, MULE_S_STEREO, band_class(b), f->ms[b]);
 
-    f->tq = pow(10, (pr->q_db + (type ? pr->short_db : 0.0)) / 10);
+    f->tq[0] = tq[0];
+    f->tq[1] = tq[1];
     for (int c = 0; c < 2; c++) {
         int64_t tail1 = 0, tail2 = 0;
         int inter_ok = type == 0 && s->lvalid[c];
@@ -803,7 +881,10 @@ static void encode_frame(const mule_enc_params *pr, const psy_t *psy_l, const ps
         ops_add(o, mule_stream_off[MULE_S_NFLEV], 0);   /* value once measured, below) */
         for (int g = 0; g < f->ng; g++) {
             q = f->Q[c][g];
-            alloc_from_masks(pr, f, s, c, g, q, a);
+            if (alloc_from_masks(pr, f, s, c, g, q, a)) {
+                o->err = 2;
+                return;
+            }
             if (pr->tg)
                 tonal_guard(pr, f, c, g, q, a);
             envelope_guard(pr, f, c, q, a);     /* (no-op without eg) */
@@ -834,7 +915,7 @@ static void encode_frame(const mule_enc_params *pr, const psy_t *psy_l, const ps
                                                  f->ms[b], g, (int32_t)lround(1000 * log10(mk + 1e-30)),
                                                  (int32_t)lround(1000 * log10(pw + 1e-30)), q[b],
                                                  f->grp[g].k0, f->grp[g].k1, (int32_t)lround(100 * fl),
-                                                 (int32_t)lround(1000 * log10((pk + 1e-30) / (mk * f->tq + 1e-30))),
+                                                 (int32_t)lround(1000 * log10((pk + 1e-30) / (mk * f->tq[c] + 1e-30))),
                                                  0, 0, 0, 0};
                     trace_add(rec);
                 }
@@ -842,7 +923,13 @@ static void encode_frame(const mule_enc_params *pr, const psy_t *psy_l, const ps
         }
         if (nf_pos < o->n) {                    /* the level, now measured (the tracked model too: */
             int v = nf_level(pr, nf_acc);       /* NFLEV's one context sees only these symbols) */
+            if (v < 0 || v > 7) {
+                o->err = 2;
+                return;
+            }
             o->v[nf_pos] = (uint32_t)v;
+            if (mule_enc_trace_worst && o->mr)  /* analysis: charge NFLEV without moving the leveler */
+                o->analysis_bits += sym_bits(o, MULE_S_NFLEV, 0, v);
             if (o->mr)
                 mule_model_update(&o->mr->m[mule_stream_off[MULE_S_NFLEV]], v);
         }
@@ -858,11 +945,49 @@ static void encode_frame(const mule_enc_params *pr, const psy_t *psy_l, const ps
 
 /* ---------------------------------------------------------------- API */
 
+/* Every floating-point setting must be finite, including each per-band offset. Derived values
+ * are checked at their uses; finiteness here alone does not make extreme values meaningful. */
+static int finite_params(const mule_enc_params *p)
+{
+    return isfinite(p->q_db) && isfinite(p->group_db) && isfinite(p->ath_db) &&
+           isfinite(p->low_db) && isfinite(p->mid_db) && isfinite(p->ton_scale) &&
+           isfinite(p->tcap_db) && isfinite(p->fft_noise_db) && isfinite(p->rd_lambda) &&
+           isfinite(p->tcq_lam) && isfinite(p->tcq_rdl) && isfinite(p->fine_p) &&
+           isfinite(p->pre_db) && isfinite(p->tg_db) && isfinite(p->sp_dz) &&
+           isfinite(p->dyn_a) && isfinite(p->nf_off_db) && isfinite(p->tr_db) &&
+           isfinite(p->short_db) && isfinite(p->eg_db) && isfinite(p->tg_ton) &&
+           isfinite(p->tr_hf_fc) && isfinite(p->tr_hf_db) && isfinite(p->tr_hf_ton) &&
+           isfinite(p->tr_decay_db) && isfinite(p->ath_rel_db) && isfinite(p->ath_ref_db) &&
+           isfinite(p->ath_rel_rel) && isfinite(p->bf_rel_db) && isfinite(p->bf_snr_db) &&
+           isfinite(p->rc_k) && isfinite(p->rc_tau) && isfinite(p->rc_max) &&
+           isfinite(p->rc_r0) && isfinite(p->rc_slope) && isfinite(p->opa_kbps) &&
+           isfinite(p->opa_eta) && isfinite(p->opa_k) && isfinite(p->opa_alpha) &&
+           isfinite(p->hf_db) && isfinite(p->zh_db) && isfinite(p->zh_keep_db) &&
+           isfinite(p->tr_pitch) && isfinite(p->opa_ton_k) && isfinite(p->tns_k);
+}
+
 /* The settings this encoder accepts: key frames a multiple of 4, trellis sizes 8 to 64. */
 static int params_ok(const mule_enc_params *pr)
 {
+    if (!pr)
+        return 0;
+    if (!finite_params(pr))
+        return 0;
+    for (int b = 0; b < NB; b++)
+        if (!isfinite(pr->band_db[b]))
+            return 0;
     int ns = pr->tcq_states, nr = pr->tcq_rd_states;
-    return pr->keyframe > 0 && pr->keyframe % 4 == 0 &&
+    return pr->keyframe > 0 && pr->keyframe <= 255 && pr->keyframe % 4 == 0 &&
+           (pr->groups == 0 || pr->groups == 1 || pr->groups == 8) &&
+           pr->stereo >= 0 && pr->stereo <= 2 && pr->spread_mode >= 0 && pr->spread_mode <= 3 &&
+           (pr->group_mode == 0 || pr->group_mode == 1) &&
+           pr->opa_mode >= 0 && pr->opa_mode <= 3 && pr->tg >= 0 && pr->tg <= 2 &&
+           (pr->alloc_trellis == 0 || pr->alloc_trellis == 1) &&
+           (pr->fine_w == 1 || pr->fine_w == 2 || pr->fine_w == 4 || pr->fine_w == 8) &&
+           pr->nf_bias >= 0 && pr->nf_bias <= INT_MAX + MULE_QMIN + 2 &&
+           pr->rc_r0 > 0 && pr->rc_slope > 0 && pr->ton_scale > 0 &&
+           (pr->rc_k <= 0 || pr->rc_tau > 0) &&
+           (!pr->tr_hf || (pr->tr_hf_fc > 0 && pr->tr_hf_fc < MULE_RATE / 2)) &&
            (ns == 8 || ns == 16 || ns == 32 || ns == 64) &&
            (nr == 0 || nr == 8 || nr == 16 || nr == 32 || nr == 64) &&
            pr->tg_band >= 0 && pr->tg_band <= NB && pr->nf_top >= 0 && pr->nf_top <= NB &&
@@ -871,11 +996,26 @@ static int params_ok(const mule_enc_params *pr)
            pr->zh_db >= 0 && pr->zh_keep_db >= 0;
 }
 
+/* Checked public-input arithmetic, shared by every encoder entry point. Besides the frame count,
+ * reject lengths whose granule or stereo offset count could overflow. */
+static int encode_args(const double *pcm, int64_t L, const mule_enc_params *pr, int *T)
+{
+    if (L < 0 || L > INT64_MAX - MULE_PRE_SKIP || (L && !pcm) || !params_ok(pr))
+        return -1;
+    int64_t frames = L / F + (L % F != 0) + 1;
+    if (frames > INT_MAX / 2 || (uint64_t)frames + 1 > SIZE_MAX / sizeof(int64_t) ||
+        (uint64_t)frames > SIZE_MAX / sizeof(double))
+        return -1;
+    *T = (int)frames;
+    return 0;
+}
+
 /* Analysis and frame coding of the whole signal: its operations (out) and each frame's first
  * operation (fstart[0..T]). The frame t covers samples [1024 (t - 1), 1024 (t + 1)). -1 if out
  * of memory (out then empty). */
 static int encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, int T, ops_t *out,
-                      int64_t *fstart)
+                      int64_t *fstart, const double *qoffset, int qstride,
+                      const uint8_t *stereo_mode, double *fbits)
 {
     uint8_t *types = malloc((size_t)T), *first = malloc((size_t)T);
     mdct_t ml = {0}, msh = {0};
@@ -914,6 +1054,8 @@ static int encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, i
     double seg[MULE_N_LONG], tmp[MULE_N_LONG];
     double lev = -200.0;                        /* the relative ATH's level follower (dBFS) */
     double rtarget = pr->rc_r0 * pow(2, -pr->q_db / pr->rc_slope), rate = rtarget; /* the rate leveler: target, average (kb/s) */
+    if (!isfinite(rtarget) || rtarget <= 0)
+        goto done;
     for (int t = 0; t < T; t++) {
         double ms = 0;
         fstart[t] = o.n;
@@ -975,9 +1117,23 @@ static int encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, i
                 }
             }
         }
+        /* Finite input can still overflow the filter, transform or their energies. Do not let
+         * NaNs fall through the psychoacoustic comparisons and silently encode digital silence. */
+        int finite = isfinite(ms);
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < F; i++)
+                finite = finite && isfinite(X[c][i]) && (!pr->fft_tonal || isfinite(PW[c][i]));
+        if (!finite) {
+            o.err = 2;
+            break;
+        }
         mule_enc_params pf = *pr;               /* this frame's settings */
         if (pf.opa_kbps <= 0)                   /* Opus' allocation: the setting's rate */
             pf.opa_kbps = rtarget;
+        if (pf.opa_mode && (!isfinite(pf.opa_kbps) || pf.opa_kbps <= 0)) {
+            o.err = 1;
+            break;
+        }
         if (pr->ath_rel_db > 0) {               /* relative ATH */
             double lf = 10 * log10(ms / (2 * MULE_N_LONG) + 1e-20);
             lev = lf > lev - pr->ath_rel_rel ? lf : lev - pr->ath_rel_rel;
@@ -990,11 +1146,24 @@ static int encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, i
             off = off > pr->rc_max ? pr->rc_max : (off < -pr->rc_max ? -pr->rc_max : off);
             pf.q_db += off;
         }
-        double b0 = o.bits;
-        encode_frame(&pf, &pl, &ps, type, key, X, PW, s, &o);
+        if (stereo_mode)                       /* optional encoder-only stereo policy */
+            pf.stereo = stereo_mode[t];
+        if (qoffset && qstride == 1)            /* legacy shared offline quality offset */
+            pf.q_db += qoffset[t];
+        double b0 = o.bits, x0 = o.analysis_bits;
+        encode_frame(&pf, &pl, &ps, type, key, X, PW, s, &o,
+                     qoffset && qstride == 2 ? qoffset + 2 * t : NULL);
+        if (o.err)
+            break;
+        if (fbits)
+            fbits[t] = (o.bits - b0) + (o.analysis_bits - x0);
         if (pr->rc_k > 0) {                     /* this frame's rate (kb/s), into the average */
             double r = (o.bits - b0) * 44100.0 / F / 1000;
             rate += (r - rate) / pr->rc_tau;
+            if (!isfinite(rate) || rate <= 0) {
+                o.err = 1;
+                break;
+            }
         }
     }
     fstart[T] = o.n;
@@ -1023,14 +1192,14 @@ done:
 int mule_encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, int32_t **model,
                     uint32_t **val, int64_t *n, int64_t **frame_start, int *frames)
 {
-    int T = (int)((L + F - 1) / F) + 1;
-    if (!params_ok(pr))
+    int T;
+    if (encode_args(pcm, L, pr, &T))
         return -1;
     ops_t o = {0};
     int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
     if (!fstart)
         return -1;
-    int rc = encode_ops(pcm, L, pr, T, &o, fstart);
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart, NULL, 0, NULL, NULL);
     if (rc) {
         free(fstart);
         return rc;
@@ -1066,20 +1235,119 @@ int mule_encode_trace(const double *pcm, int64_t L, const mule_enc_params *pr, i
     return 0;
 }
 
+/* Experimental offline two-pass analysis: the same operations and trace as mule_encode_trace,
+ * plus each frame's ideal coded bits. qoffset, when non-NULL, has one additive q_db offset per
+ * frame. rd_lambda must be enabled so the model cost is tracked. */
+int mule_encode_analyze(const double *pcm, int64_t L, const mule_enc_params *pr,
+                        const double *qoffset, int32_t **model, uint32_t **val, int64_t *n,
+                        int64_t **frame_start, int *frames, double **frame_bits,
+                        int32_t **trace, int64_t *ntrace)
+{
+    int T;
+    if (encode_args(pcm, L, pr, &T) || pr->rd_lambda <= 0)
+        return -1;
+    if (qoffset)
+        for (int t = 0; t < T; t++)
+            if (!isfinite(qoffset[t]))
+                return -1;
+    ops_t o = {0};
+    int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
+    double *fbits = malloc(sizeof(double) * (size_t)T);
+    if (!fstart || !fbits) {
+        free(fstart);
+        free(fbits);
+        return -1;
+    }
+    trace_t t = {0};
+    mule_enc_trace = &t;
+    mule_enc_trace_worst = 1;
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart, qoffset, 1, NULL, fbits);
+    mule_enc_trace_worst = 0;
+    mule_enc_trace = NULL;
+    if (rc || t.err) {
+        free(o.m);
+        free(o.v);
+        free(fstart);
+        free(fbits);
+        free(t.r);
+        return rc ? rc : -1;
+    }
+    *model = o.m;
+    *val = o.v;
+    *n = o.n;
+    *frame_start = fstart;
+    *frames = T;
+    *frame_bits = fbits;
+    *trace = t.r;
+    *ntrace = t.n;
+    return 0;
+}
+
+/* Experimental stereo analysis: two interleaved per-channel offsets and optional per-frame
+ * stereo mode. The bitstream syntax and decoder are unchanged. */
+int mule_encode_analyze_c(const double *pcm, int64_t L, const mule_enc_params *pr,
+                          const double *qoffset, const uint8_t *stereo_mode,
+                          int32_t **model, uint32_t **val, int64_t *n,
+                          int64_t **frame_start, int *frames, double **frame_bits,
+                          int32_t **trace, int64_t *ntrace)
+{
+    int T;
+    if (encode_args(pcm, L, pr, &T) || pr->rd_lambda <= 0 || !qoffset)
+        return -1;
+    for (int t = 0; t < 2 * T; t++)
+        if (!isfinite(qoffset[t]))
+            return -1;
+    if (stereo_mode)
+        for (int t = 0; t < T; t++)
+            if (stereo_mode[t] > 2)
+                return -1;
+    ops_t o = {0};
+    int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
+    double *fbits = malloc(sizeof(double) * (size_t)T);
+    if (!fstart || !fbits) {
+        free(fstart);
+        free(fbits);
+        return -1;
+    }
+    trace_t t = {0};
+    mule_enc_trace = &t;
+    mule_enc_trace_worst = 1;
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart, qoffset, 2, stereo_mode, fbits);
+    mule_enc_trace_worst = 0;
+    mule_enc_trace = NULL;
+    if (rc || t.err) {
+        free(o.m);
+        free(o.v);
+        free(fstart);
+        free(fbits);
+        free(t.r);
+        return rc ? rc : -1;
+    }
+    *model = o.m;
+    *val = o.v;
+    *n = o.n;
+    *frame_start = fstart;
+    *frames = T;
+    *frame_bits = fbits;
+    *trace = t.r;
+    *ntrace = t.n;
+    return 0;
+}
+
 /* See mule_enc.h: the whole Ogg MULE file (enc_ogg.c). 0, -1 (out of memory, bad settings),
  * -2 (a frame alone exceeds MULE_PACKET_MAX), -3 (an unrepresentable coefficient). */
 int mule_encode(const double *pcm, int64_t L, const mule_enc_params *pr,
                 const char *const *tags, int ntags, uint8_t **out, size_t *out_len,
                 size_t *audio_bytes)
 {
-    int T = (int)((L + F - 1) / F) + 1;
-    if (!params_ok(pr))
+    int T;
+    if (encode_args(pcm, L, pr, &T))
         return -1;
     ops_t o = {0};
     int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
     if (!fstart)
         return -1;
-    int rc = encode_ops(pcm, L, pr, T, &o, fstart);
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart, NULL, 0, NULL, NULL);
     if (rc) {
         free(fstart);
         return rc;
@@ -1092,7 +1360,68 @@ int mule_encode(const double *pcm, int64_t L, const mule_enc_params *pr,
     return rc;
 }
 
-/* Frees what mule_encode / mule_encode_ops returned. */
+/* Experimental offline two-pass encode: qoffset has one additive q_db offset per frame. */
+int mule_encode_q(const double *pcm, int64_t L, const mule_enc_params *pr, const double *qoffset,
+                  const char *const *tags, int ntags, uint8_t **out, size_t *out_len,
+                  size_t *audio_bytes)
+{
+    int T;
+    if (encode_args(pcm, L, pr, &T) || !qoffset)
+        return -1;
+    for (int t = 0; t < T; t++)
+        if (!isfinite(qoffset[t]))
+            return -1;
+    ops_t o = {0};
+    int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
+    if (!fstart)
+        return -1;
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart, qoffset, 1, NULL, NULL);
+    if (rc) {
+        free(fstart);
+        return rc;
+    }
+    o.esc = pr->coef_a8 ? 7 : 15;
+    rc = ogg_write(pr, &o, fstart, T, L, tags, ntags, out, out_len, audio_bytes);
+    free(o.m);
+    free(o.v);
+    free(fstart);
+    return rc;
+}
+
+/* Experimental stereo encode: two interleaved per-channel offsets and optional per-frame mode. */
+int mule_encode_qc(const double *pcm, int64_t L, const mule_enc_params *pr,
+                   const double *qoffset, const uint8_t *stereo_mode,
+                   const char *const *tags, int ntags, uint8_t **out, size_t *out_len,
+                   size_t *audio_bytes)
+{
+    int T;
+    if (encode_args(pcm, L, pr, &T) || !qoffset)
+        return -1;
+    for (int t = 0; t < 2 * T; t++)
+        if (!isfinite(qoffset[t]))
+            return -1;
+    if (stereo_mode)
+        for (int t = 0; t < T; t++)
+            if (stereo_mode[t] > 2)
+                return -1;
+    ops_t o = {0};
+    int64_t *fstart = malloc(sizeof(int64_t) * (size_t)(T + 1));
+    if (!fstart)
+        return -1;
+    int rc = encode_ops(pcm, L, pr, T, &o, fstart, qoffset, 2, stereo_mode, NULL);
+    if (rc) {
+        free(fstart);
+        return rc;
+    }
+    o.esc = pr->coef_a8 ? 7 : 15;
+    rc = ogg_write(pr, &o, fstart, T, L, tags, ntags, out, out_len, audio_bytes);
+    free(o.m);
+    free(o.v);
+    free(fstart);
+    return rc;
+}
+
+/* Frees arrays returned by the encode and analysis APIs. */
 void mule_free(void *p)
 {
     free(p);

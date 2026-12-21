@@ -1,9 +1,13 @@
 """The reference decoder (core/dec.c, integers only): its output on frozen test vectors (exact, so
 any change of a decoded sample shows), packet handling (seek, pre-roll), its state's size, and the
 external FFT hook (HIFIACC's contract)."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import hashlib
 import json
 import os
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -232,6 +236,82 @@ def test_external_fft_memory():
         native.lib.mule_dec_set_fft_mem(native.ffi.NULL, native.ffi.NULL)
     assert seen and all(seen)
     assert np.array_equal(y, ref)
+
+
+@pytest.mark.parametrize("method", ["c_encode", "c_ops", "c_trace", "c_analyze"])
+@pytest.mark.parametrize("shape", [(16,), (16, 1), (16, 3)])
+def test_native_audio_shape_is_validated(method, shape):
+    with pytest.raises(ValueError, match=r"samples, 2"):
+        getattr(native, method)(np.zeros(shape), E.Params())
+
+
+@pytest.mark.parametrize("method", ["c_encode", "c_ops", "c_trace", "c_analyze"])
+def test_native_encoder_calls_are_serialized(method, monkeypatch):
+    original = native.c_params
+    guard = threading.Lock()
+    barrier = threading.Barrier(2)
+    active = 0
+    maximum = 0
+
+    def monitored(params):
+        nonlocal active, maximum
+        with guard:
+            active += 1
+            maximum = max(maximum, active)
+        time.sleep(0.05)
+        try:
+            return original(params)
+        finally:
+            with guard:
+                active -= 1
+
+    monkeypatch.setattr(native, "c_params", monitored)
+    x = signals()["sine_lr"][:2048]
+
+    def encode(_):
+        barrier.wait()
+        return getattr(native, method)(x, E.Params(q_db=-9))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(encode, range(2)))
+    assert maximum == 1
+
+
+def test_public_encoder_rejects_invalid_lengths_and_parameters():
+    x = signals()["sine_lr"][:2048]
+    for params in (E.Params(q_db=np.nan), E.Params(nf_bias=2 ** 31 - 1),
+                   E.Params(q_db=-10000, alloc_trellis=1), E.Params(fine_w=3)):
+        with pytest.raises(RuntimeError, match=r"mule_encode failed \(-1\)"):
+            native.c_encode(x, params)
+
+    p = native.c_params(E.Params())
+    out, out_len, audio_bytes = native.ffi.new("uint8_t **"), native.ffi.new("size_t *"), native.ffi.new("size_t *")
+    samples = np.zeros((1, 2))
+    ptr = native.ffi.from_buffer("double[]", samples)
+    for length in (-1, 2 ** 63 - 1):
+        rc = native.lib.mule_encode(ptr, length, p, native.ffi.NULL, 0, out, out_len, audio_bytes)
+        assert rc == -1
+
+
+def test_alloc_trellis_remains_deterministic_on_finite_input():
+    x = signals()["sine_lr"][:4096]
+    params = E.Params(q_db=-9, alloc_trellis=1)
+    first, first_bytes = native.c_encode(x, params)
+    second, second_bytes = native.c_encode(x, params)
+    assert first == second and first_bytes == second_bytes
+    assert len(decode(first)[0])
+
+
+def test_opus_allocation_cache_depends_on_eta_not_call_order():
+    x = signals()["sine_lr"][:4096]
+    base = E.Params(q_db=-9, opa_mode=1, opa_kbps=128, opa_eta=0.8)
+    other_eta = replace(base, opa_eta=0.4)
+    native.c_encode(x, base)
+    native.c_encode(x, replace(other_eta, opa_mode=2))   # force a table rebuild at eta 0.4
+    first, first_bytes = native.c_encode(x, other_eta)
+    native.c_encode(x, replace(base, opa_mode=2))        # force a table rebuild at eta 0.8
+    second, second_bytes = native.c_encode(x, other_eta)
+    assert first == second and first_bytes == second_bytes
 
 
 if __name__ == "__main__":

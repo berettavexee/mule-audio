@@ -221,6 +221,11 @@ moves bits between bands by a law of the rate (more to the bass and to 1-13 kHz,
 The evaluation corpus is not included (it comes from the EBU SQAM disc and a private music
 library); `eval/corpus.py` shows how it was cut (the library's root in `MULE_LIBRARY`).
 
+A separate, license-pinned **public pilot** is available in
+[`corpus-public/`](corpus-public/README.md): 12 verified CC0/CC BY/CC BY-SA **lossless** sources,
+deterministic excerpt construction, raw license provenance and offline hash validation. It is a
+technical pilot, not yet an independent perceptual study.
+
 ## Limits
 
 44.1 kHz stereo only. Tuned for 128 to 160 kb/s; poor below 96 kb/s. One encoder, one decoder,

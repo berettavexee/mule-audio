@@ -25,5 +25,7 @@ jobs:
         run: make
       - name: Unit and regression tests
         run: make test
+      - name: Offline public corpus manifest verification
+        run: .venv/bin/python corpus-public/prepare.py verify
       - name: ASan/UBSan edge tests and decoder fuzz smoke test
         run: make fuzz FUZZ_SECONDS=30

@@ -312,8 +312,10 @@ void band_code(const band_in *in, int a, int64_t *tail1, int64_t *tail2, ops_t *
             else
                 nb += 1;
         }
-        if (!emit) {
-            double d = fabs(xn) - rec;
+        if (!emit || noise) {               /* also measure emitted bands for offline analysis */
+            /* Preserve the legacy RD allocation's magnitude error when !emit. The emitted
+             * analysis must instead measure the decoder's signed reconstruction k * D/2. */
+            double d = emit ? xn - (double)k * D / 2 : fabs(xn) - rec;
             ns += d * d;
         }
         if (emit && in->type == 0)

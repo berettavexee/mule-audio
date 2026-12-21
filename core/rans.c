@@ -11,10 +11,14 @@
  * 15-bit probabilities. A forward pass gets each symbol's (start, freq) from the models, adapting
  * them as the decoder will; the symbols are then coded in reverse, so that the decoder reads
  * forward with no division. out: the final state (4 bytes, the decoder's initial one) then the
- * words in reading order. Returns the size, or -1 if it exceeds cap (or out of memory). */
+ * words in reading order. Returns the size, or -1 for invalid operations/arguments, insufficient
+ * cap, or out of memory. */
 int mule_rans_encode(mule_models *ms, const int32_t *model, const uint32_t *val, int64_t n,
                      uint8_t *out, int cap)
 {
+    if (!ms || !out || cap < 4 || n < 0 || (n && (!model || !val)) ||
+        (uint64_t)n > SIZE_MAX / (2 * sizeof(uint16_t)))
+        return -1;
     uint16_t *st = malloc(sizeof *st * 2 * (size_t)(n ? n : 1));    /* start, freq per op */
     uint16_t *words = malloc(sizeof *words * (size_t)(cap / 2 + 2));
     if (!st || !words) {
@@ -24,12 +28,21 @@ int mule_rans_encode(mule_models *ms, const int32_t *model, const uint32_t *val,
     }
     for (int64_t i = 0; i < n; i++) {
         uint32_t start, freq;
-        if (model[i] >= 0) {
-            mule_model *m = &ms->m[model[i]];
+        int32_t op = model[i];
+        if (op >= 0) {
+            if (op >= MULE_NMODELS)
+                goto invalid;
+            mule_model *m = &ms->m[op];
+            if (val[i] >= m->n)
+                goto invalid;
             mule_model_range(m, (int)val[i], &start, &freq);
             mule_model_update(m, (int)val[i]);
         } else {
-            int bits = -model[i];
+            if (op < -MULE_PROB_BITS)
+                goto invalid;
+            int bits = -op;
+            if (val[i] >= (1u << bits))
+                goto invalid;
             freq = 1u << (MULE_PROB_BITS - bits);
             start = val[i] * freq;
         }
@@ -37,7 +50,7 @@ int mule_rans_encode(mule_models *ms, const int32_t *model, const uint32_t *val,
         st[2 * i + 1] = (uint16_t)(freq - 1);     /* freq <= 2^15: fits as freq - 1 */
     }
     uint32_t x = RANS_L;
-    int nw = 0, maxw = cap / 2 + 2;
+    size_t nw = 0, maxw = (size_t)cap / 2 + 2;
     int ok = 1;
     for (int64_t i = n - 1; i >= 0; i--) {
         uint32_t start = st[2 * i], freq = (uint32_t)st[2 * i + 1] + 1;
@@ -52,8 +65,8 @@ int mule_rans_encode(mule_models *ms, const int32_t *model, const uint32_t *val,
         }
         x = ((x / freq) << MULE_PROB_BITS) + (x % freq) + start;
     }
-    int size = 4 + 2 * nw;
-    if (!ok || size > cap) {
+    size_t size = 4 + 2 * nw;
+    if (!ok || size > (size_t)cap) {
         free(st);
         free(words);
         return -1;
@@ -62,14 +75,18 @@ int mule_rans_encode(mule_models *ms, const int32_t *model, const uint32_t *val,
     out[1] = (uint8_t)(x >> 8);
     out[2] = (uint8_t)(x >> 16);
     out[3] = (uint8_t)(x >> 24);
-    for (int k = 0; k < nw; k++) {                  /* emitted last-first: reversed for reading */
+    for (size_t k = 0; k < nw; k++) {               /* emitted last-first: reversed for reading */
         uint16_t w = words[nw - 1 - k];
         out[4 + 2 * k] = (uint8_t)w;
         out[5 + 2 * k] = (uint8_t)(w >> 8);
     }
     free(st);
     free(words);
-    return size;
+    return (int)size;
+invalid:
+    free(st);
+    free(words);
+    return -1;
 }
 
 /* A set of models on the heap, reset to the initial CDFs. */
@@ -107,12 +124,20 @@ double mule_stream_cost_each(int nsyms, int nctx, const int32_t *ctx, const int3
                              int64_t len, const int64_t *resets, int64_t nresets,
                              const uint16_t *init, double *each)
 {
+    if (nsyms <= 0 || nsyms > MULE_MAX_SYMS || nctx <= 0 || len < 0 || nresets < 0 ||
+        (len && (!ctx || !sym)) || (nresets && !resets) ||
+        (uint64_t)nctx > SIZE_MAX / sizeof(mule_model))
+        return -1.0;
     mule_model *ms = malloc(sizeof *ms * (size_t)nctx);
     if (!ms)
         return -1.0;
     double bits = 0.0;
     int64_t r = 0;
     for (int64_t i = 0; i < len; i++) {
+        if (ctx[i] < 0 || ctx[i] >= nctx || sym[i] < 0 || sym[i] >= nsyms) {
+            free(ms);
+            return -1.0;
+        }
         if (i == 0 || (r < nresets && resets[r] == i)) {
             for (int c = 0; c < nctx; c++) {
                 if (init)

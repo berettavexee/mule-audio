@@ -19,35 +19,107 @@ def crc(b):
     return c
 
 
-def pages(data):
-    """(offset, header fields, lacing, body offset) of each page; stops at the first damaged one"""
+def pages(data, strict=False):
+    """(offset, header fields, lacing, body offset) of each page.
+
+    The default stops at the first damaged page for historical exploratory readers. Strict mode
+    rejects truncation, trailing bytes, a non-zero stream version, CRC mismatches, multiple logical
+    streams, and broken page sequences or packet continuations.
+    """
     pos, out = 0, []
-    while pos + 27 <= len(data) and data[pos:pos + 4] == b"OggS":
+    serial, next_seq, continued, ended = None, 0, False, False
+    while pos < len(data):
+        if strict and ended:
+            raise ValueError(f"Ogg page after EOS at byte {pos}")
+        if pos + 27 > len(data) or data[pos:pos + 4] != b"OggS":
+            if strict:
+                raise ValueError(f"damaged Ogg page header at byte {pos}")
+            break
         nseg = data[pos + 26]
+        if pos + 27 + nseg > len(data):
+            if strict:
+                raise ValueError(f"truncated Ogg lacing at byte {pos}")
+            break
         lace = data[pos + 27:pos + 27 + nseg]
         body = pos + 27 + nseg
         end = body + sum(lace)
         if end > len(data):
+            if strict:
+                raise ValueError(f"truncated Ogg page at byte {pos}")
             break
+        if strict:
+            if data[pos + 4] != 0:
+                raise ValueError(f"unsupported Ogg version at byte {pos}")
+            header = bytearray(data[pos:end])
+            expected = int.from_bytes(header[22:26], "little")
+            header[22:26] = b"\0\0\0\0"
+            if crc(header) != expected:
+                raise ValueError(f"Ogg CRC mismatch at byte {pos}")
+            flags = data[pos + 5]
+            current = data[pos + 14:pos + 18]
+            seq = int.from_bytes(data[pos + 18:pos + 22], "little")
+            if serial is None:
+                if seq != 0 or not flags & 2 or flags & 1:
+                    raise ValueError(f"invalid first Ogg page at byte {pos}")
+                serial, next_seq = current, 1
+            else:
+                if current != serial:
+                    raise ValueError(f"multiple logical Ogg streams at byte {pos}")
+                if seq != next_seq:
+                    raise ValueError(f"Ogg sequence mismatch at byte {pos}")
+                if bool(flags & 1) != continued:
+                    raise ValueError(f"Ogg continuation mismatch at byte {pos}")
+                next_seq = (next_seq + 1) & 0xFFFFFFFF
+            if flags & 4:
+                ended = True
+            if lace:
+                continued = lace[-1] == 255
         out.append(dict(pos=pos, flags=data[pos + 5],
                         granule=struct.unpack_from("<q", data, pos + 6)[0],
                         serial=data[pos + 14:pos + 18], lace=bytes(lace), body=body, end=end))
         pos = end
+    if strict and not out:
+        raise ValueError("no complete Ogg page")
     return out
 
 
-def packets(data):
-    """The complete packets of the stream, and for each the index of the page it ends on"""
-    out, buf = [], b""
-    for k, p in enumerate(pages(data)):
+def _packets(data, page_list, strict):
+    out, buf = [], []
+    for k, p in enumerate(page_list):
         o = p["body"]
         for n in p["lace"]:
-            buf += data[o:o + n]
+            buf.append(data[o:o + n])
             o += n
             if n < 255:
-                out.append((buf, k))
-                buf = b""
+                out.append((b"".join(buf), k))
+                buf = []
+    if strict and buf:
+        raise ValueError("truncated final Ogg packet")
     return out
+
+
+def _packet_spans(page_list):
+    """(first page, last page) of every complete packet, including continued packets."""
+    spans, start, open_packet = [], 0, False
+    for k, page in enumerate(page_list):
+        for n in page["lace"]:
+            if not open_packet:
+                start, open_packet = k, True
+            if n < 255:
+                spans.append((start, k))
+                open_packet = False
+    return spans
+
+
+def parse(data, strict=False):
+    """Parse pages and complete packets together, optionally rejecting any damaged input."""
+    page_list = pages(data, strict=strict)
+    return page_list, _packets(data, page_list, strict)
+
+
+def packets(data, strict=False):
+    """The complete packets of the stream, and for each the index of the page it ends on."""
+    return parse(data, strict=strict)[1]
 
 
 def audio_bytes(path, n_headers=2):
@@ -57,31 +129,43 @@ def audio_bytes(path, n_headers=2):
         return sum(len(p) for p, _ in packets(f.read())[n_headers:])
 
 
-def parse_comments(pk):
-    """MULETags / OpusTags / a Vorbis comment block (no magic): (vendor, [(KEY, value)])"""
+def _comment_u32(pk, offset):
+    if offset + 4 > len(pk):
+        raise ValueError("truncated Vorbis comment header")
+    return struct.unpack_from("<I", pk, offset)[0], offset + 4
+
+
+def parse_comments(pk, strict=False):
+    """MULETags / OpusTags / a Vorbis comment block (no magic): (vendor, [(KEY, value)]).
+    Strict mode also rejects bytes left after the declared comment items."""
     o = 8 if pk[:8] in (b"MULETags", b"OpusTags") else 0
-    n = struct.unpack_from("<I", pk, o)[0]
-    vendor = pk[o + 4:o + 4 + n].decode("utf-8", "replace")
-    o += 4 + n
-    count = struct.unpack_from("<I", pk, o)[0]
-    o += 4
+    n, o = _comment_u32(pk, o)
+    if o + n > len(pk):
+        raise ValueError("truncated Vorbis vendor string")
+    vendor = pk[o:o + n].decode("utf-8", "replace")
+    o += n
+    count, o = _comment_u32(pk, o)
     out = []
     for _ in range(count):
-        n = struct.unpack_from("<I", pk, o)[0]
-        k, _, v = pk[o + 4:o + 4 + n].decode("utf-8", "replace").partition("=")
+        n, o = _comment_u32(pk, o)
+        if o + n > len(pk):
+            raise ValueError("truncated Vorbis comment item")
+        k, _, v = pk[o:o + n].decode("utf-8", "replace").partition("=")
         out.append((k.upper(), v))
-        o += 4 + n
+        o += n
+    if strict and o != len(pk):
+        raise ValueError("trailing bytes after Vorbis comment items")
     return vendor, out
 
 
 def build_comments(vendor, items):
     """The MULETags packet (OpusTags' layout): vendor string, then the (key, value) items."""
     v = vendor.encode()
-    out = b"MULETags" + struct.pack("<I", len(v)) + v + struct.pack("<I", len(items))
+    out = bytearray(b"MULETags" + struct.pack("<I", len(v)) + v + struct.pack("<I", len(items)))
     for k, val in items:
         b = f"{k}={val}".encode()
         out += struct.pack("<I", len(b)) + b
-    return out
+    return bytes(out)
 
 
 def _page(flags, granule, serial, seq, lace, body):
@@ -92,14 +176,19 @@ def _page(flags, granule, serial, seq, lace, body):
     return bytes(p)
 
 
-def replace_comments(data, packet):
+def replace_comments(data, packet, strict=False):
     """The file with its second packet (the comment header) replaced by `packet`, over as many
-    pages as needed; the audio pages renumbered and their CRC recomputed"""
-    pg = pages(data)
-    pk = packets(data)
-    if len(pk) < 2 or pk[0][1] != 0:
-        raise ValueError("not an Ogg stream with two header packets")
-    last = pk[1][1]                             # the page where the comment packet ends
+    pages as needed; the audio pages renumbered and their CRC recomputed.
+
+    Headers and audio sharing a page are rejected rather than silently dropping audio bytes.
+    """
+    pg, pk = parse(data, strict=strict)
+    spans = _packet_spans(pg)
+    if (len(pk) < 2 or len(spans) != len(pk) or spans[0] != (0, 0) or spans[1][0] != 1):
+        raise ValueError("not an Ogg stream with separate, consecutive header packets")
+    last = spans[1][1]                          # the page where the comment packet ends
+    if any(start <= last for start, _end in spans[2:]):
+        raise ValueError("comment and audio packets share a page; refusing to rewrite")
     serial = pg[0]["serial"]
     out, seq = [data[pg[0]["pos"]:pg[0]["end"]]], 1
     off, first = 0, True
@@ -136,10 +225,14 @@ def flac_metadata(path):
         comments, pictures = [], []
         while True:
             h = f.read(4)
-            if len(h) < 4:
+            if not h:
                 break
+            if len(h) < 4:
+                raise ValueError(f"{path}: truncated FLAC metadata header")
             last, kind, n = h[0] >> 7, h[0] & 0x7F, int.from_bytes(h[1:4], "big")
             body = f.read(n)
+            if len(body) != n:
+                raise ValueError(f"{path}: truncated FLAC metadata block")
             if kind == 4:
                 comments = parse_comments(body)[1]
             elif kind == 6:
@@ -151,9 +244,12 @@ def flac_metadata(path):
 
 def picture_block(path, kind=3, description=""):
     """A METADATA_BLOCK_PICTURE for an image file (JPEG or PNG; width and height read from it)"""
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
     w = h = 0
     if data[:8] == b"\x89PNG\r\n\x1a\n":
+        if len(data) < 24:
+            raise ValueError(f"{path}: truncated PNG header")
         mime = "image/png"
         w, h = struct.unpack(">II", data[16:24])
     elif data[:2] == b"\xff\xd8":
@@ -164,6 +260,8 @@ def picture_block(path, kind=3, description=""):
                 break
             m = data[i + 1]
             n = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if n < 2 or i + 2 + n > len(data):
+                raise ValueError(f"{path}: truncated JPEG segment")
             if m in (0xC0, 0xC1, 0xC2):
                 h, w = struct.unpack(">HH", data[i + 5:i + 9])
                 break

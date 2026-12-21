@@ -1,0 +1,48 @@
+{
+  "cases": {
+    "long_bitrate128": {
+      "audio_bytes": 22452,
+      "frame_start_sha256": "3360126325974b193471e582e698d4fc18fa73b27cad3731cf953529f31f9875",
+      "frames": 53,
+      "keyframes": 2,
+      "legacy_trace_sha256": "c696c1a509b8f910691fae834d1a0388ae6ef80d4cba9e8c34732c087bba2f78",
+      "model_sha256": "d0e6468da5280efbef47d1e858e09110a094c7e692aa2bd23017e558b4f7f208",
+      "ogg_sha256": "567eaf9dfcb6c6c2227355e3fe12ede0111519c1b915ac8f15978951d74778f3",
+      "params": "for_bitrate(128)",
+      "seconds": 1.2,
+      "short_frames": 2,
+      "trace_records": 89295,
+      "val_sha256": "5d78e84bbdeb903626ed17c2a3fb4c483dbee6967a5ca86f2c9810ed70f4a260"
+    },
+    "long_q-9": {
+      "audio_bytes": 27950,
+      "frame_start_sha256": "1bd052902edfcb910d1541e0e9ac93eaac995b1510687995d052805253c3e4be",
+      "frames": 53,
+      "keyframes": 2,
+      "legacy_trace_sha256": "1db2e3bcfead47c45b1423642b20ca93c7ac7004cce86a2889514f8351546655",
+      "model_sha256": "876e1cb8ec69ad450e5118f517211e17f5ef0fd0946b441f5b2b543be2b2e07c",
+      "ogg_sha256": "24ada21ae4e505b20bebe5c903e39c8944f3b3a49cd5be16ebeddfb845b0650e",
+      "params": "Params(q_db=-9)",
+      "seconds": 1.2,
+      "short_frames": 2,
+      "trace_records": 89120,
+      "val_sha256": "8a23c0d4ab89f7e88cbbac4891ac7adc0081e558574d7fd393df90d4a876dffb"
+    },
+    "short_q-9": {
+      "audio_bytes": 2433,
+      "frame_start_sha256": "ae0873da89504002381b5d3c6fdbfc73f78750df649853a5f8665d25f684f427",
+      "frames": 4,
+      "keyframes": 1,
+      "legacy_trace_sha256": "40172d8b846c65fe0a8a81aceeab1e0d35b28fb152f4b89bc8677b7a06710931",
+      "model_sha256": "a77c4f152e8b1de980c0f7f0451f22c143ba91081407046b322132773a7a1b55",
+      "ogg_sha256": "9995d69c1143e9f4886add3cfbe922e27b26ccaeede524a570d619d5b8beca4a",
+      "params": "Params(q_db=-9)",
+      "seconds": 0.05,
+      "short_frames": 2,
+      "trace_records": 6323,
+      "val_sha256": "1846bae77dae3db0f76d3c3e46d4f6c37ff513b8a98bc47ae5b5a6f4446ba683"
+    }
+  },
+  "parent_commit": "6c1d70dd36dbf63f6942f5eefecb35e50ff3faca",
+  "signal": "default_rng(123); 200 Hz + 2000*t^2 sweep/L and 440 Hz/R, 0.05 noise, +0.3 at 1000:1100, clip 0.95"
+}

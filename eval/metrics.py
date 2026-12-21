@@ -37,17 +37,32 @@ def load(path):
 def align(ref, deg, max_lag=8192):
     """deg shifted onto ref (integer delay found by cross-correlation of the mono sums); both cut
     to their common length. Returns (ref, deg, delay)."""
-    a, b = ref.mean(axis=1), deg.mean(axis=1)
-    n = min(len(a), len(b), 10 * 44100)
-    c = correlate(b[:n + max_lag], a[:n], mode="full", method="fft")
+    if max_lag < 0:
+        raise ValueError("align requires a non-negative maximum lag")
+    if (ref.ndim != 2 or deg.ndim != 2 or not ref.shape[1] or
+            ref.shape[1] != deg.shape[1]):
+        raise ValueError("align requires equally many non-zero channels in both inputs")
+    n = min(len(ref), len(deg), 10 * 44100)
+    if n <= 0:
+        raise ValueError("align requires non-empty inputs")
+    # Sum per-channel correlations: averaging L and R first would erase anti-phase stereo.
+    c = sum(correlate(deg[:n + max_lag, ch], ref[:n, ch], mode="full", method="fft")
+            for ch in range(ref.shape[1]))
     zero = n - 1                                # index of lag 0
-    lo, hi = zero - max_lag, zero + max_lag + 1
-    lag = int(np.argmax(np.abs(c[lo:hi]))) - max_lag
+    lo, hi = max(0, zero - max_lag), min(len(c), zero + max_lag + 1)
+    if hi <= lo:
+        raise ValueError("align has no correlation values in the requested lag interval")
+    window = np.abs(c[lo:hi])
+    if not np.isfinite(window).all() or not np.any(window > 0):
+        raise ValueError("align has zero or non-finite correlation")
+    lag = int(lo + np.argmax(window) - zero)
     if lag >= 0:
         deg = deg[lag:]
     else:
         ref = ref[-lag:]
     m = min(len(ref), len(deg))
+    if m == 0:
+        raise ValueError("align found no overlapping samples")
     return ref[:m], deg[:m], lag
 
 
@@ -84,7 +99,11 @@ def _model(fs):
 
 
 def _frames(x):
-    n = 1 + max(0, (len(x) - N_FFT) // HOP)
+    if not len(x):
+        return np.zeros((0, N_FFT))
+    if len(x) < N_FFT:
+        return np.pad(x, (0, N_FFT - len(x)))[None, :]
+    n = 1 + (len(x) - N_FFT) // HOP
     idx = np.arange(N_FFT)[None, :] + HOP * np.arange(n)[:, None]
     return x[idx]
 
@@ -183,8 +202,12 @@ def external(ref, deg, fs):
     out = {}
     vis, peaq = os.environ.get("VISQOL", _VISQOL_DEFAULT), os.environ.get("PEAQ", _PEAQ_DEFAULT)
     if vis and not os.path.exists(vis):
+        if "VISQOL" in os.environ:
+            raise FileNotFoundError(f"VISQOL does not exist: {vis}")
         vis = None
     if peaq and not os.path.exists(peaq):
+        if "PEAQ" in os.environ:
+            raise FileNotFoundError(f"PEAQ does not exist: {peaq}")
         peaq = None
     if not vis and not peaq:
         return out
@@ -195,19 +218,21 @@ def external(ref, deg, fs):
         if vis:
             cmd = [vis, "--reference_file", r, "--degraded_file", g]
             model = os.environ.get("VISQOL_MODEL", _VISQOL_MODEL_DEFAULT)
+            if model and not os.path.exists(model) and "VISQOL_MODEL" in os.environ:
+                raise FileNotFoundError(f"VISQOL_MODEL does not exist: {model}")
             if os.path.exists(model):           # else the binary looks in ./model/ (cwd)
                 cmd += ["--similarity_to_quality_model", model]
             txt = _run_retry(cmd, timeout=1800)
-            m = re.search(r"MOS-LQO:\s*([-\d.]+)", txt)
-            out["visqol"] = float(m.group(1)) if m else float("nan")
+            out["visqol"] = _score(r"MOS-LQO:\s*([-\d.]+)", txt, "ViSQOL")
         if peaq:
             env = _peaq_env(peaq)
             for key, extra in (("odg", []), ("odg_adv", ["--advanced"])):
                 txt = _run_retry([peaq, *extra, r, g], env=dict(env, PEAQ_MOVS="1") if not extra else env)
-                m = re.search(r"Objective Difference Grade:\s*([-\d.]+)", txt)
-                out[key] = float(m.group(1)) if m else float("nan")
+                out[key] = _score(r"Objective Difference Grade:\s*([-\d.]+)", txt, f"PEAQ {key}")
                 if not extra:
                     out["mms2f"] = mms_2f(_mov(txt, "AvgModDiff1B"), _mov(txt, "ADBB"))
+                    if not np.isfinite(out["mms2f"]):
+                        raise ValueError("PEAQ basic: MOVs required by mms2f are missing or non-finite")
     return out
 
 
@@ -236,15 +261,29 @@ def subsonic(x, fs, fc=20.0):
 
 
 def _run_retry(cmd, env=None, timeout=600, tries=3):
-    """stdout of an external measurement tool; GstPEAQ hangs now and then (seen twice, idle for
-    hours): killed after `timeout` s and run again"""
+    """stdout of a successful external measurement; retry timeouts, never hide failures."""
+    last_error = None
     for _ in range(tries):
         try:
-            return subprocess.run(cmd, capture_output=True, text=True, env=env,
-                                  timeout=timeout).stdout
-        except subprocess.TimeoutExpired:
+            result = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            last_error = e
             continue
-    return ""
+        if result.returncode == 0:
+            return result.stdout
+        raise RuntimeError(f"external measurement failed ({result.returncode}): {cmd[0]}: "
+                           f"{result.stderr.strip()}")
+    raise RuntimeError(f"external measurement timed out after {tries} attempts: {cmd[0]}") from last_error
+
+
+def _score(pattern, text, label):
+    match = re.search(pattern, text)
+    if not match:
+        raise ValueError(f"{label}: score missing from external tool output")
+    value = float(match.group(1))
+    if not np.isfinite(value):
+        raise ValueError(f"{label}: non-finite score from external tool")
+    return value
 
 
 def prepare(ref, fs, deg_path):
@@ -253,8 +292,13 @@ def prepare(ref, fs, deg_path):
     deg, fs2 = load(deg_path)
     if fs2 != fs:
         deg = soxr.resample(deg, fs2, fs, quality="VHQ")
-    if deg.shape[1] == 1:
-        deg = np.repeat(deg, ref.shape[1], axis=1)
+    if deg.shape[1] != ref.shape[1]:
+        if deg.shape[1] == 1:
+            deg = np.repeat(deg, ref.shape[1], axis=1)
+        elif ref.shape[1] == 1:
+            ref = np.repeat(ref, deg.shape[1], axis=1)  # every degraded channel is measured
+        else:
+            raise ValueError(f"incompatible channel counts: reference {ref.shape[1]}, degraded {deg.shape[1]}")
     return align(subsonic(ref, fs), subsonic(deg, fs))
 
 
@@ -282,4 +326,7 @@ def zimtohrli(ref, deg, fs):
     r48 = soxr.resample(ref, fs, 48000, quality="VHQ")
     d48 = soxr.resample(deg, fs, 48000, quality="VHQ")
     d = [z.distance(np.clip(r48[:, c], -1, 1), np.clip(d48[:, c], -1, 1)) for c in range(ref.shape[1])]
-    return {"zimt": float(np.mean(d))}
+    value = float(np.mean(d))
+    if not np.isfinite(value):
+        raise ValueError("Zimtohrli returned a non-finite distance")
+    return {"zimt": value}

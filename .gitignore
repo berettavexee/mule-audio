@@ -12,3 +12,6 @@ build_*/
 build-*/
 bench/qemu/packets.h
 /work/
+# generated public-corpus sources and audio (manifests and provenance stay tracked)
+corpus-public/cache/
+corpus-public/build/

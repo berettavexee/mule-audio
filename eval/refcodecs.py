@@ -58,13 +58,24 @@ class Opus:
 def adts_frames(path):
     """The frames of an ADTS stream: (raw data blocks in the frame, payload bytes without the
     header)."""
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
+    if not data:
+        raise ValueError(f"{path}: empty ADTS stream")
     i, out = 0, []
-    while i + 7 <= len(data):
-        if data[i] != 0xFF or data[i + 1] & 0xF0 != 0xF0:
+    while i < len(data):
+        if i + 7 > len(data):
+            raise ValueError(f"{path}: truncated ADTS header at byte {i}")
+        if data[i] != 0xFF or (data[i + 1] & 0xF0) != 0xF0:
             raise ValueError(f"{path}: lost ADTS sync at byte {i}")
         hlen = 7 if data[i + 1] & 1 else 9                  # protection_absent = 1: no CRC
+        if i + hlen > len(data):
+            raise ValueError(f"{path}: truncated ADTS CRC at byte {i}")
         flen = ((data[i + 3] & 3) << 11) | (data[i + 4] << 3) | (data[i + 5] >> 5)
+        if flen <= hlen:
+            raise ValueError(f"{path}: invalid ADTS frame length {flen} at byte {i}")
+        if i + flen > len(data):
+            raise ValueError(f"{path}: truncated ADTS frame at byte {i}")
         out.append(((data[i + 6] & 3) + 1, data[i + hlen:i + flen]))
         i += flen
     return out
@@ -107,6 +118,20 @@ class AACVBR(AAC):
         return dec, enc, adts_payload(enc)
 
 
+def _ffprobe_packet_sizes(text):
+    """Every ffprobe packet=size row must be present and numeric; never silently drop one."""
+    lines = text.splitlines()
+    if not lines:
+        raise ValueError("ffprobe returned no AAC packet sizes")
+    sizes = []
+    for line in lines:
+        value = line.split(",", 1)[0].strip()
+        if not value.isdigit():
+            raise ValueError(f"ffprobe returned a non-numeric AAC packet size: {line!r}")
+        sizes.append(int(value))
+    return sizes
+
+
 class AppleAAC:
     """Apple's AAC encoder (CoreAudioToolbox) through qaac under wine, AAC-LC in true VBR
     (aapl_q<N>: --tvbr N, 0..127) or constrained VBR (aaplc_<kb/s>: --cvbr, aiming at that rate
@@ -134,8 +159,8 @@ class AppleAAC:
         _sh(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", enc, "-c:a", "pcm_s16le", dec])
         sizes = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
                                 "packet=size", "-of", "csv=p=0", enc], check=True, capture_output=True,
-                               text=True).stdout.split()
-        return dec, enc, sum(int(s.split(",")[0]) for s in sizes if s.split(",")[0].isdigit())
+                               text=True).stdout
+        return dec, enc, sum(_ffprobe_packet_sizes(sizes))
 
 
 class Mule:

@@ -1,0 +1,60 @@
+{
+  "bootstrap_repetitions": 10000,
+  "bootstrap_seed": 2026,
+  "configs": {
+    "mule": [
+      "mule_0",
+      "mule_-1",
+      "mule_-2.5",
+      "mule_-4",
+      "mule_-6",
+      "mule_-7.5",
+      "mule_-9",
+      "mule_-11",
+      "mule_-13"
+    ],
+    "opus": [
+      "opusnd_72",
+      "opusnd_80",
+      "opusnd_88",
+      "opusnd_96",
+      "opusnd_128",
+      "opusnd_160",
+      "opusnd_176"
+    ]
+  },
+  "corpus": "mule-public-pilot",
+  "corpus_version": "0.1.1",
+  "evaluation_split": "test",
+  "opus": "opusenc --music --vbr; opusdec --rate 44100 --no-dither",
+  "preflight_split": "dev",
+  "rate_definition": "audio payload only; Ogg framing and header packets excluded",
+  "rate_matching": "one interpolation weight per codec and split; equal split-mean rate, with per-item rates and metrics interpolated using that same weight",
+  "rates_kbps": [
+    96.0,
+    128.0,
+    160.0
+  ],
+  "schema_version": 1,
+  "split_membership": {
+    "dev": [
+      "pilot-003",
+      "pilot-007",
+      "pilot-009"
+    ],
+    "test": [
+      "pilot-002",
+      "pilot-004",
+      "pilot-005",
+      "pilot-008",
+      "pilot-011",
+      "pilot-012"
+    ],
+    "train": [
+      "pilot-001",
+      "pilot-006",
+      "pilot-010"
+    ]
+  },
+  "unused_split": "train"
+}

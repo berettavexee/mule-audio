@@ -1,0 +1,365 @@
+{
+  "schema_version": 1,
+  "corpus": "mule-public-pilot",
+  "version": "0.1.1",
+  "source_manifest_sha256": "b2c50efc872012a3256f04e2db04f5b63cd68deede5eafa279c2f1943bf29edb",
+  "audio": {
+    "sample_rate": 44100,
+    "channels": 2,
+    "subtype": "PCM_16",
+    "container": "FLAC",
+    "excerpt_duration_s": 30.0,
+    "resampler": "soxr VHQ",
+    "normalization": "none"
+  },
+  "items": [
+    {
+      "id": "pilot-001",
+      "title": "Canon in F minor",
+      "artist": "Aya Higuchi",
+      "split": "train",
+      "listening": false,
+      "license": "CC0-1.0",
+      "derivative_license": "CC0-1.0",
+      "attribution": "Aya Higuchi / Musopen, The Complete Chopin Collection, CC0 1.0",
+      "source_page": "https://archive.org/details/musopen-chopin",
+      "source_sha256": "239f85a564581fef5db513e78b63e7fa9b50d48e63e1927a9943dc647f578b69",
+      "source_codec": "ALAC",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 6.488004535147392,
+        "frames": 1323000,
+        "peak": 0.6470787069791193
+      },
+      "output": {
+        "path": "audio/pilot-001.flac",
+        "bytes": 1582085,
+        "sha256": "f8662cb4d6128712158b23363eb4a0f886e75a16bd69a1c9dc768b06523eec60",
+        "sha1": "2be80b6b44863c4558919efb6793d9f8039adc5d",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-002",
+      "title": "L'Art de toucher le clavecin",
+      "artist": "David Joseph Stith",
+      "split": "test",
+      "listening": true,
+      "license": "CC0-1.0",
+      "derivative_license": "CC0-1.0",
+      "attribution": "David Joseph Stith, L'Art de toucher le clavecin, CC0 1.0; harpsichord built by Gerald Self (2020)",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Fran%C3%A7ois_Couperin_%22L%27Art_de_toucher_le_Clavecin%22.wav",
+      "source_sha256": "e392c6283a3516d242a01156fa2115fbb7d6b9435a2640a6dda57066f5917de8",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 406.5785487528345,
+        "frames": 1323000,
+        "peak": 0.413238525390625
+      },
+      "output": {
+        "path": "audio/pilot-002.flac",
+        "bytes": 3441867,
+        "sha256": "ec431402a039a866c337541593ba6b52a7d4c763be9ce00c933891e35d42cf98",
+        "sha1": "f342aed2f1df3d07e0c1181583e9776c226ae38e",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-003",
+      "title": "Кармен (Carmen)",
+      "artist": "Kirill Fandeev",
+      "split": "dev",
+      "listening": false,
+      "license": "CC-BY-SA-4.0",
+      "derivative_license": "CC-BY-SA-4.0",
+      "attribution": "Music: Yana Shevchenko; arrangement: Kirill Fandeev, CC BY-SA 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:%22%D0%9A%D0%B0%D1%80%D0%BC%D0%B5%D0%BD%22._%D0%9C%D1%83%D0%B7%D1%8B%D0%BA%D0%B0_%D0%AF%D0%BD%D1%8B_%D0%A8%D0%B5%D0%B2%D1%87%D0%B5%D0%BD%D0%BA%D0%BE._%D0%90%D1%80%D0%B0%D0%BD%D0%B6%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0_%D0%9A%D0%B8%D1%80%D0%B8%D0%BB%D0%BB%D0%B0_%D0%A4%D0%B0%D0%BD%D0%B4%D0%B5%D0%B5%D0%B2%D0%B0.flac",
+      "source_sha256": "d55bc5f7c76df78f313564fc9e84d9387ff2f6666f0698f3ad9da4764ace71f8",
+      "source_codec": "FLAC",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 102.75773242630386,
+        "frames": 1323000,
+        "peak": 0.97747802734375
+      },
+      "output": {
+        "path": "audio/pilot-003.flac",
+        "bytes": 3728139,
+        "sha256": "0b897bd09c5c7470b2c9c9be18d81ba12538b60321c44c100a2cd3be677f877c",
+        "sha1": "8f687d7c1118db5a45a6a707c7be3951510ed26e",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-004",
+      "title": "King of Jungle",
+      "artist": "Human Style",
+      "split": "test",
+      "listening": true,
+      "license": "CC-BY-4.0",
+      "derivative_license": "CC-BY-4.0",
+      "attribution": "Human Style, King of Jungle, CC BY 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:King_of_Jungle.wav",
+      "source_sha256": "45529930317d65d71e9fa7eb1211eaf5aace271e59619994e674b834e8734a01",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 52.01004535147392,
+        "frames": 1323000,
+        "peak": 0.99066162109375
+      },
+      "output": {
+        "path": "audio/pilot-004.flac",
+        "bytes": 3046935,
+        "sha256": "ba5d480d8724c584d5bac11a6137b9fc3eb15049186526a240b6edb6518bbdea",
+        "sha1": "2f6c5b32a66e1ae5492fa026f86a2e12fae18744",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-005",
+      "title": "003 angry mind",
+      "artist": "Bluepiano / Mike Huber",
+      "split": "test",
+      "listening": true,
+      "license": "CC-BY-SA-4.0",
+      "derivative_license": "CC-BY-SA-4.0",
+      "attribution": "Bluepiano / Mike Huber, 003 angry mind, CC BY-SA 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:003_angry_mind_Bluepiano.flac",
+      "source_sha256": "747b62046f088ad7a5b84655bf22858beef40fefff19906c4c2dd27fa20e06e4",
+      "source_codec": "FLAC",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 79.0,
+        "frames": 1323000,
+        "peak": 0.8239210138817855
+      },
+      "output": {
+        "path": "audio/pilot-005.flac",
+        "bytes": 3346240,
+        "sha256": "ab185476857a7ecae2bfa2f1bd716b815536931c2338b6a33b59bd80584d8968",
+        "sha1": "33e7cd0962c53605d85233893a7e01ba4c40844a",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-006",
+      "title": "zweiton",
+      "artist": "C418",
+      "split": "train",
+      "listening": false,
+      "license": "CC-BY-3.0",
+      "derivative_license": "CC-BY-3.0",
+      "attribution": "C418, zweiton, from zweitonegoismus, CC BY 3.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:C418_-_zweitonegoismus_-_01_zweiton.flac",
+      "source_sha256": "00a236e310db70f777ddf78253e38e56d2ce219d8c3547a4dd8b1a6e1dde3557",
+      "source_codec": "FLAC",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 59.5,
+        "frames": 1323000,
+        "peak": 0.866912841796875
+      },
+      "output": {
+        "path": "audio/pilot-006.flac",
+        "bytes": 1561919,
+        "sha256": "6ee393e91d829b1e8f9d6d9a56f8ccc82ec989612417d90cb028ba6964e3d616",
+        "sha1": "2ac7b54884d99d77ad84361ebdcc518db5624d7c",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-007",
+      "title": "FZ Side E - Trail",
+      "artist": "Rich \"Disasterpeace\" Vreeland",
+      "split": "dev",
+      "listening": false,
+      "license": "CC-BY-SA-3.0",
+      "derivative_license": "CC-BY-SA-3.0",
+      "attribution": "Rich \"Disasterpeace\" Vreeland, FZ Side E - Trail, CC BY-SA 3.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:%22FZ_Side_E_-_Trail%22_by_Disasterpeace.wav",
+      "source_sha256": "dca0d86275ce0342ca02cefba0578ad1de67defbb9fc3ebd763654ac91ce62f1",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 41.86265306122449,
+        "frames": 1323000,
+        "peak": 0.912261962890625
+      },
+      "output": {
+        "path": "audio/pilot-007.flac",
+        "bytes": 3723085,
+        "sha256": "1f83a7c0b032a960633b8e6ca4a5d328feda709cc6a885df2af972d1b8ce1289",
+        "sha1": "1c5aa93dde9c724ede4afad86859966e9f4212dd",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-008",
+      "title": "Flight Hymn",
+      "artist": "Ross Bugden",
+      "split": "test",
+      "listening": true,
+      "license": "CC-BY-4.0",
+      "derivative_license": "CC-BY-4.0",
+      "attribution": "Ross Bugden, Flight Hymn, CC BY 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Flight_Hymn_by_Ross_Bugden.wav",
+      "source_sha256": "c3cc5162e2d5cf740569dba784a9f5a252a9548868e6015854b674aac53fa07c",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 113.47172335600906,
+        "frames": 1323000,
+        "peak": 0.5954580307006836
+      },
+      "output": {
+        "path": "audio/pilot-008.flac",
+        "bytes": 1750811,
+        "sha256": "ceb907381aa04512e29286c78a44143cde7275dfee3f53cce3a7d6c15f07dc15",
+        "sha1": "642151fbdc07770120bc424037fd33392688936c",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-009",
+      "title": "Barely Alive",
+      "artist": "everytrackanessay (Simplicissimus & Fern)",
+      "split": "dev",
+      "listening": false,
+      "license": "CC-BY-4.0",
+      "derivative_license": "CC-BY-4.0",
+      "attribution": "everytrackanessay (Simplicissimus & Fern), Barely Alive, CC BY 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Everytrackanessay_-_Barely_Alive.wav",
+      "source_sha256": "288303d243fcbaaa6647231a674a1c56ff59ce8a5c90b2345a573e0dd7a325f4",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 40.384625850340136,
+        "frames": 1323000,
+        "peak": 0.995941162109375
+      },
+      "output": {
+        "path": "audio/pilot-009.flac",
+        "bytes": 2889058,
+        "sha256": "eb30560bd0c391a20cf4e8fcd9d02ef7e4c271461b40315f881813dbbf221dfc",
+        "sha1": "88174adbe8d8524023dd311ebbd7dbc476165cd9",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-010",
+      "title": "Nhạc Thư Giản",
+      "artist": "Hoàng Đam Entertainment",
+      "split": "train",
+      "listening": false,
+      "license": "CC-BY-SA-4.0",
+      "derivative_license": "CC-BY-SA-4.0",
+      "attribution": "Hoàng Đam Entertainment, Nhạc Thư Giản, CC BY-SA 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Nh%E1%BA%A1c_Th%C6%B0_Gi%E1%BA%A3n.wav",
+      "source_sha256": "cbea717b5c5cf49f6b3a136678c0f5426ccb09eaf534797d76621693c55cff19",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 78.2331746031746,
+        "frames": 1323000,
+        "peak": 0.50677490234375
+      },
+      "output": {
+        "path": "audio/pilot-010.flac",
+        "bytes": 2520966,
+        "sha256": "2388a3d1d7d3f6fd5e14557a0d7bb598400bf46ffdcdda1846218844905f7f01",
+        "sha1": "63fa0100dc13bf92179c1e68387671408eb191b7",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-011",
+      "title": "TIEMPO",
+      "artist": "Miguel Angel Flores Herrada",
+      "split": "test",
+      "listening": true,
+      "license": "CC-BY-SA-4.0",
+      "derivative_license": "CC-BY-SA-4.0",
+      "attribution": "Miguel Angel Flores Herrada, TIEMPO, CC BY-SA 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Miguel_Angel_Flores_Herrada_-_TIEMPO.wav",
+      "source_sha256": "e648b42080f785233ac8ddad70185ec8a9fef3acc410a521a44dca062b4d85f9",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 66.0,
+        "frames": 1323000,
+        "peak": 0.9187592053137019
+      },
+      "output": {
+        "path": "audio/pilot-011.flac",
+        "bytes": 2272709,
+        "sha256": "c541b14e390b9f4e2b25277c17c2fa7e429e8c275dade0a36fcd9897fbd0395f",
+        "sha1": "b41024dbe60cabb03545638015ef0f388754c82b",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    },
+    {
+      "id": "pilot-012",
+      "title": "Shadow (ft. Young Ghost & Young Hope)",
+      "artist": "Alfred.nono",
+      "split": "test",
+      "listening": true,
+      "license": "CC-BY-SA-4.0",
+      "derivative_license": "CC-BY-SA-4.0",
+      "attribution": "Alfred.nono, Shadow (ft. Young Ghost & Young Hope), CC BY-SA 4.0",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Shadow_(FT._Young_Ghost_%26_Young_Hope).wav",
+      "source_sha256": "370c4a264f27425d4db07561800e8c751f174ffc4e92797fd816ed24c5657e32",
+      "source_codec": "WAV",
+      "source_codec_lossless": true,
+      "excerpt": {
+        "start_s": 87.00195011337868,
+        "frames": 1323000,
+        "peak": 0.995880126953125
+      },
+      "output": {
+        "path": "audio/pilot-012.flac",
+        "bytes": 3188216,
+        "sha256": "b87e85cbc6784a86cc45f978275ff8cef0aa6f986823874aeb729fd6ff0959b7",
+        "sha1": "7cc0ffc21fa18a67d1f22160e531ef47d10a5816",
+        "frames": 1323000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "subtype": "PCM_16"
+      }
+    }
+  ]
+}

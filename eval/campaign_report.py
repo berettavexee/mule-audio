@@ -23,18 +23,37 @@ METRICS = [  # (column, label, +1 if higher is better, scale shown)
     ("odg_adv", "PEAQ advanced ODG", +1, 1),
     ("nmr_db", "NMR (dB)", -1, 1),
 ]
-NAMES = {"mule": "MULE v5", "opus": "Opus (libopus 1.6.1)", "aac": "Apple AAC (TVBR)",
+NAMES = {"mule": "MULE v5", "opus": "Opus", "aac": "Apple AAC (TVBR)",
          "mule_ath20": "MULE v5, ATH -20 dB", "mule_athrg": "MULE v5, ATH by ReplayGain",
          "mule_athl": "MULE v5, relative ATH"}
 BOOT = 10000
 
 
 def load(path):
-    rows = list(csv.DictReader(open(path)))
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
     out = {}
     for r in rows:
+        status = r.get("status") or None
+        if status is not None and status != "ok":
+            if status not in ("error", "superseded"):
+                raise ValueError(f"unknown measurement status {status!r}")
+            continue
         d = out.setdefault(r["config"], {})
-        d[r["item"]] = {k: float(v) for k, v in r.items() if k not in ("config", "item") and v != ""}
+        if r["item"] in d:
+            raise ValueError(f"duplicate active measurement: {r['config']}/{r['item']}")
+        values = {}
+        for k, v in r.items():
+            if k in ("config", "item", "status", "error") or v == "":
+                continue
+            try:
+                value = float(v)
+            except ValueError:
+                continue                   # optional textual metadata in public-corpus raw CSVs
+            if not np.isfinite(value):
+                raise ValueError(f"non-finite measurement: {r['config']}/{r['item']}/{k}")
+            values[k] = value
+        d[r["item"]] = values
     return out
 
 
@@ -44,7 +63,7 @@ def matched(res, configs, rate, items):
     pts = sorted((np.mean([res[c][i]["kbps"] for i in items]), c) for c in configs)
     for (r0, c0), (r1, c1) in zip(pts, pts[1:]):
         if r0 <= rate <= r1:
-            w = (rate - r0) / (r1 - r0)
+            w = 0.0 if r1 == r0 else (rate - r0) / (r1 - r0)
             vals = {}
             for i in items:
                 a, b = res[c0][i], res[c1][i]
@@ -76,15 +95,40 @@ def holm(ps):
     return adj
 
 
+def validated_exclusions(meta, exclude):
+    """Apply an exclusion only when the manifest binds it to the exact excerpt hash."""
+    tracks = {t["item"]: t for t in meta["tracks"]}
+    configured = meta.get("exclusions", {})
+    applied = {}
+    for item, reason in (exclude or {}).items():
+        if item not in tracks:
+            continue
+        digest = tracks[item].get("excerpt_sha256")
+        if not digest or configured.get(item, {}).get("excerpt_sha256") != digest:
+            raise ValueError(f"exclusion {item} is not bound to the excerpt's SHA-256 in tracks.json")
+        applied[item] = reason
+    return applied
+
+
 def main(results, tracks, configs, rates, tag="", exclude=None):
     """exclude: {item: reason}, items left out of the report (still encoded by run)."""
     from scipy.stats import wilcoxon
     res = load(results)
-    meta = json.load(open(tracks))
+    with open(tracks, encoding="utf-8") as f:
+        meta = json.load(f)
     artist = {t["item"]: t["artist"] for t in meta["tracks"]}
     allc = [c for fam in configs.values() for c in fam]
-    exclude = exclude or {}
-    items = sorted(i for i in artist if i not in exclude and all(c in res and i in res[c] for c in allc))
+    exclude = validated_exclusions(meta, exclude)
+    expected = set(artist) - set(exclude)
+    missing = {item: [c for c in allc if c not in res or item not in res[c]]
+               for item in expected if any(c not in res or item not in res[c] for c in allc)}
+    if missing:
+        detail = ", ".join(f"{item} ({len(missing_configs)} configurations missing)"
+                           for item, missing_configs in sorted(missing.items())[:5])
+        raise ValueError(f"incomplete campaign; no report allowed: {detail}")
+    items = sorted(expected)
+    if not items:
+        raise ValueError("empty campaign; no report allowed")
     rng = np.random.default_rng(2026)
     L = [f"# MULE v5, Opus and Apple AAC on {len(items)} tracks", "",
          f"{len(items)} excerpts of {meta['excerpt_s']:.0f} s (the middle of each track), "
@@ -97,8 +141,9 @@ def main(results, tracks, configs, rates, tag="", exclude=None):
         per = {}
         for fam, cfgs in configs.items():
             vals, how = matched(res, cfgs, rate, items)
-            if vals:
-                per[fam] = (vals, how)
+            if vals is None:
+                raise ValueError(f"{fam} does not bracket the requested {rate} kb/s; no report allowed")
+            per[fam] = (vals, how)
         table[rate] = per
     # means
     L += ["## Means at equal rate", "",

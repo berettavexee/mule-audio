@@ -1,0 +1,96 @@
+{
+  "Makefile_sha256": "ca678d3fe075364199bad9af3786ffd59501324afd171e42062c181ec3d043be",
+  "build_manifest_sha256": "3d5fd48c263e1dc058e7f0b6cf2042bbf57691dd61c9283f78c91898bb8c53af",
+  "campaign_config_sha256": "46b2882cc9eedfe6777ab7804c38ab020baa954bbecc471c2f51ecc707d963ca",
+  "campaign_runner_sha256": "ff13d1e72feaf96a3beaa2bc31925172170e474fd703289ee4389bd1a5ec9114",
+  "corpus_version": "0.1.1",
+  "ffmpeg_version": "ffmpeg version n9.0.2-17-g2a571b6068-20260930 Copyright (c) 2000-2026 the FFmpeg developers",
+  "libmule_sha256": "e4306f180dfad231a1ec04bb181892aabcd67d24bcc068835f042cbf012825ee",
+  "manifest_sha256": "b2c50efc872012a3256f04e2db04f5b63cd68deede5eafa279c2f1943bf29edb",
+  "metric_versions": {
+    "PEAQ": {
+      "available": false,
+      "configured_path": "/home/beretta/code/mule-audio/third_party/peaq-install/bin/peaq",
+      "sha256": null
+    },
+    "ViSQOL": {
+      "binary": {
+        "available": false,
+        "configured_path": "/home/beretta/code/mule-audio/third_party/visqol/bazel-bin/visqol",
+        "sha256": null
+      },
+      "model": {
+        "available": false,
+        "configured_path": "/home/beretta/code/mule-audio/third_party/visqol/bazel-bin/visqol.runfiles/__main__/model/libsvm_nu_svr_model.txt",
+        "sha256": null
+      }
+    },
+    "Zimtohrli": {
+      "enabled": true,
+      "module": {
+        "available": false,
+        "configured_path": null,
+        "sha256": null
+      },
+      "version": null
+    },
+    "environment": {
+      "GST_PLUGIN_PATH": null,
+      "PEAQ": null,
+      "VISQOL": null,
+      "VISQOL_MODEL": null,
+      "ZIMT": null
+    },
+    "eval/campaign_report.py_sha256": "076affb64ef83e45c3227c969d44878e4eea6fd061624178c90408738231b651",
+    "eval/metrics.py_sha256": "b34633ead236560a8d22757892633868cbcb08634e28c07c489d331dc1023a70",
+    "eval/refcodecs.py_sha256": "6d963bf45b5eea0d2511fde80d2279a6db43fcfef6a5d082005bd5dd87ce7faa",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "soundfile": "0.14.0",
+    "soxr_python": "1.2.0"
+  },
+  "mule_commit": "6c1d70dd36dbf63f6942f5eefecb35e50ff3faca",
+  "mule_decoder_sha256": "99af846654a162bebc86f7310e18fe4127307ec9413c758845c6783b15ce945c",
+  "mule_params_json_sha256": "81b6f2fe879f69e214c5a23f4464e13df167bc2c9d945b9705c515fa6c1568ea",
+  "mule_source_clean_at_head": true,
+  "notes": "Preflight uses dev only; train is untouched. Test is opened only when this file has frozen_before_test=true. Apple AAC is not run. Internal SNR/NMR are objective regression metrics, not listening results; NMR is not a validated quality score.",
+  "opus_evidence": {
+    "executables": {
+      "opusdec": {
+        "path": "/home/beretta/code/mule-audio/third_party/opus-tools/root/usr/bin/opusdec",
+        "sha256": "a373e71ccedad754714869ac11a402ed556bc79dd251319731e895c7b46e96e0"
+      },
+      "opusenc": {
+        "path": "/home/beretta/code/mule-audio/third_party/opus-tools/root/usr/bin/opusenc",
+        "sha256": "630653e25d158db48e939ff1407558235cd41a8197229ed2f0ca3312ebd09a7e"
+      }
+    },
+    "libraries": {
+      "/home/beretta/code/mule-audio/third_party/opus-tools/root/usr/lib/x86_64-linux-gnu/libopusenc.so.0.4.3": "9d45575107407c6faecc905865806cbe6c5f74956c8cdcf5bcfeced360f181d5",
+      "/home/beretta/code/mule-audio/third_party/opus-tools/root/usr/lib/x86_64-linux-gnu/libopusfile.so.0.4.5": "977c23c26f87f263af8404fe9772f923179c09feb9b97a2e6e46bbcbf5ab9cf4",
+      "/home/beretta/code/mule-audio/third_party/opus-tools/root/usr/lib/x86_64-linux-gnu/libopusurl.so.0.4.5": "a793b304cbf3f2a1ff7bc3e7de32f5d83ff5a5d827c6b1a90eb4cd92e93e9ee2",
+      "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": "8ca1a184ad6a9326fa2a9aca9b21e78ee73b74eaf2970ee92131e17b1ba531df",
+      "/usr/lib/x86_64-linux-gnu/libFLAC.so.14.0.0": "575e74dd5c9f2c3e6acfe7d3647f7dc10eb9c37f106d588c66aba8d7648aae5d",
+      "/usr/lib/x86_64-linux-gnu/libc.so.6": "84039e504775f21108120293af37094656c586ae974c9b9b13aae26463e4a476",
+      "/usr/lib/x86_64-linux-gnu/libcrypto.so.3": "d4e13113857c082b6b514a32e32e88eb160a4cfb654478f3fcb2078db8cc2622",
+      "/usr/lib/x86_64-linux-gnu/libm.so.6": "5b6e6e88a31ee02d3b4587bdfe7a116a4cb21b941b1b3af09d03ff59b2212cb0",
+      "/usr/lib/x86_64-linux-gnu/libogg.so.0.8.6": "cb4b444d7f473530c04e31a70347bd572abd5e53a8b28e0f653fe76cf2255bc8",
+      "/usr/lib/x86_64-linux-gnu/libopus.so.0.11.1": "5f01eaf11e7326d83f9c341a1d943851a0b00e3444668697dd663c14b138476e",
+      "/usr/lib/x86_64-linux-gnu/libssl.so.3": "54623b6e74fb2349ce584c0becc90e490c8c4b14bee468b0bf45143d7f1441f0",
+      "/usr/lib/x86_64-linux-gnu/libz.so.1.3.1": "27fa6c6cb94fb5b099ead61758a300dbc392d1dbf307fff6c16a9b8e57fdc9de",
+      "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7": "c10ce8c1a4417fc10e1b7ac4fa1d6df16da13335f5d613d17a60253b106252a9"
+    },
+    "opusdec_version": "opusdec opus-tools 0.2 (using libopus 1.6.1)",
+    "opusenc_version": "opusenc opus-tools 0.2 (using libopus 1.6.1)"
+  },
+  "opus_version": "opusenc opus-tools 0.2 (using libopus 1.6.1)",
+  "opusdec_version": "opusdec opus-tools 0.2 (using libopus 1.6.1)",
+  "platform": "Linux-7.0.0-44-generic-x86_64-inconnu-with-glibc2.43",
+  "python_version": "3.14.4",
+  "reference_codecs": [
+    "MULE",
+    "Opus"
+  ],
+  "schema_version": 1,
+  "soxr_version": "1.2.0"
+}

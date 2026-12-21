@@ -111,12 +111,14 @@ void mule_models_copy(mule_models *dst, const mule_models *src);
 
 /* ---- encoder back end: one packet of coding operations -> rANS payload ----
  * op i: model[i] >= 0: symbol val[i] with that model (adapted); model[i] = -n (1..15): n raw
- * bits val[i]. Returns the payload size, or -1 if it does not fit in cap. */
+ * bits val[i]. Returns the payload size, or -1 for invalid arguments/operations, insufficient
+ * cap, or out of memory. */
 int mule_rans_encode(mule_models *ms, const int32_t *model, const uint32_t *val, int64_t n,
                      uint8_t *out, int cap);
 /* Cost in bits of a symbol stream coded with adaptive models (CDF training, eval/train_cdf.py):
  * model ctx[i] codes sym[i]; nctx models of nsyms symbols, all reset at the positions listed in
- * resets (sorted) to init[c * (nsyms + 1) + i] (init NULL: uniform). -1 if out of memory. */
+ * resets (sorted) to init[c * (nsyms + 1) + i] (init NULL: uniform). -1 for invalid arguments,
+ * symbols or contexts, or out of memory. */
 double mule_stream_cost_init(int nsyms, int nctx, const int32_t *ctx, const int32_t *sym,
                              int64_t len, const int64_t *resets, int64_t nresets,
                              const uint16_t *init);

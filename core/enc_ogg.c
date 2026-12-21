@@ -11,18 +11,27 @@ typedef struct {
 /* Appends n bytes; -1 if out of memory (the buffer is then left as it was). */
 static int buf_put(buf_t *b, const void *p, size_t n)
 {
-    if (b->n + n > b->cap) {
+    if (n > SIZE_MAX - b->n)
+        return -1;
+    size_t needed = b->n + n;
+    if (needed > b->cap) {
         size_t c = b->cap ? b->cap : 1 << 16;
-        while (c < b->n + n)
+        while (c < needed) {
+            if (c > SIZE_MAX / 2) {
+                c = needed;
+                break;
+            }
             c *= 2;
+        }
         uint8_t *nb = realloc(b->b, c);
         if (!nb)
             return -1;
         b->b = nb;
         b->cap = c;
     }
-    memcpy(b->b + b->n, p, n);
-    b->n += n;
+    if (n)
+        memcpy(b->b + b->n, p, n);
+    b->n = needed;
     return 0;
 }
 
@@ -80,15 +89,16 @@ static int page(buf_t *out, int flags, int64_t granule, uint32_t serial, uint32_
  * bytes); the pages after the first are continued (flag 1); only the last, where the packet
  * ends, carries the granule, the others -1 (no packet ends there, RFC 3533) */
 static int page_big(buf_t *out, int flags, int64_t granule, uint32_t serial, uint32_t *seq,
-                    const uint8_t *data, int len)
+                    const uint8_t *data, size_t len)
 {
-    int off = 0, first = 1;
+    size_t off = 0;
+    int first = 1;
     do {
-        int rest = len - off, chunk = rest > 255 * 255 ? 255 * 255 : rest;
+        size_t rest = len - off, chunk = rest > 255 * 255 ? 255 * 255 : rest;
         int last = chunk == rest && chunk < 255 * 255;      /* ends here (a final lacing value < 255) */
         uint8_t h[27 + 255];
         int nl = 0;
-        for (int k = 0; k < chunk / 255; k++)
+        for (size_t k = 0; k < chunk / 255; k++)
             h[27 + nl++] = 255;
         if (last)
             h[27 + nl++] = (uint8_t)(chunk % 255);
@@ -164,15 +174,22 @@ int ogg_write(const mule_enc_params *pr, const ops_t *o, const int64_t *fstart, 
     le32(w4, (uint32_t)strlen(vendor));
     rc |= buf_put(&tg, w4, 4);
     rc |= buf_put(&tg, vendor, strlen(vendor));
+    if (ntags < 0 || (ntags && !tags))
+        rc = -1;
     le32(w4, (uint32_t)ntags);
     rc |= buf_put(&tg, w4, 4);
-    for (int i = 0; i < ntags; i++) {
-        le32(w4, (uint32_t)strlen(tags[i]));
+    for (int i = 0; i < ntags && !rc; i++) {
+        size_t n = tags[i] ? strlen(tags[i]) : 0;
+        if (!tags[i] || n > UINT32_MAX) {
+            rc = -1;
+            break;
+        }
+        le32(w4, (uint32_t)n);
         rc |= buf_put(&tg, w4, 4);
-        rc |= buf_put(&tg, tags[i], strlen(tags[i]));
+        rc |= buf_put(&tg, tags[i], n);
     }
     if (!rc)
-        rc = page_big(&file, 0, 0, serial, &seq, tg.b, (int)tg.n);   /* cover art: several pages */
+        rc = page_big(&file, 0, 0, serial, &seq, tg.b, tg.n);   /* cover art: several pages */
     free(tg.b);
 
     mule_models *models = mule_models_alloc(), *snap = mule_models_alloc();
