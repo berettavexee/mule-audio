@@ -164,6 +164,7 @@ static void signed_ops(ops_t *o, int stream, int ctx, int d)
 /* The encoder's copy of the decoder's state, plus the pre-echo control's last masks. */
 typedef struct {
     int qprev[2][NB], aprev[2][NB];
+    int anom[2][NB];            /* erd: the allocations before energy_rd's shifts (hysteresis) */
     int ylong[2][F], qlong[2][NB], along[2][NB], lvalid[2];
     double premask[2][NB];      /* encoder-only: last long frame's mask (pre-echo control) */
     int have_pre;
@@ -480,10 +481,12 @@ static int alloc_from_masks(const mule_enc_params *pr, const frame_t *f, const s
         if (allocation_clamp(av, &a[b]))
             return -1;
     }
-    if (pr->alloc_hyst && !f->key)
+    if (pr->alloc_hyst && !f->key) {
+        const int *ah = pr->erd ? s->anom[c] : ap;  /* erd: the steps, not their representation */
         for (int b = 0; b < NB; b++)
-            if (a[b] > 0 && ap[b] > 0 && abs(a[b] - ap[b]) <= pr->alloc_hyst)
-                a[b] = ap[b];
+            if (a[b] > 0 && ah[b] > 0 && abs(a[b] - ah[b]) <= pr->alloc_hyst)
+                a[b] = ah[b];
+    }
     return 0;
 }
 
@@ -565,7 +568,7 @@ static void tonal_guard(const mule_enc_params *pr, const frame_t *f, int c, int 
 static void alloc_rd(const mule_enc_params *pr, const frame_t *f, const state_t *s, ops_t *o,
                      int c, int g, const int *q, int *a, int inter_ok, int64_t tail1, int64_t tail2)
 {
-    const int *ap = s->aprev[c];
+    const int *ap = pr->erd == 4 ? s->anom[c] : s->aprev[c];  /* erd 4: the nominal allocations */
     int64_t t1 = tail1, t2 = tail2;
     for (int b = 0; b < NB; b++) {
         if (q[b] <= MULE_QMIN || a[b] == 0)
@@ -591,7 +594,15 @@ static void alloc_rd(const mule_enc_params *pr, const frame_t *f, const state_t 
             double bits, noise;
             band_code(&in, cand, &c1, &c2, o, 0, NULL, &bits, &noise, NULL, NULL);
             int d = cand - ap[b];
-            bits += sym_bits(o, MULE_S_ALLOC, band_class(b) + 3, d >= -7 && d <= 7 ? d + 7 : 15);
+            double ab = sym_bits(o, MULE_S_ALLOC, band_class(b) + 3, d >= -7 && d <= 7 ? d + 7 : 15);
+            if (pr->erd == 1 || pr->erd == 2)   /* erd: the cheapest representation of the step */
+                for (int dd = -1; dd <= 1; dd += 2) {
+                    int e = d + dd;
+                    double v = sym_bits(o, MULE_S_ALLOC, band_class(b) + 3, e >= -7 && e <= 7 ? e + 7 : 15);
+                    if (v < ab)
+                        ab = v;
+                }
+            bits += ab;
             double j = noise / scale + pr->rd_lambda * bits / n;
             if (!isfinite(j)) {
                 o->err = 2;
@@ -700,6 +711,128 @@ static void alloc_rd_trellis(const mule_enc_params *pr, const frame_t *f, const 
     }
     for (int b = NB - 1; b >= 0; b--) {
         a[b] = vals[b][k];
+        k = back[b][k];
+    }
+}
+
+/* The cost in bits of a residual d of the energy or allocation alphabets (signed_ops). */
+static double signed_bits(const ops_t *o, int stream, int ctx, int d)
+{
+    if (d >= -7 && d <= 7)
+        return sym_bits(o, stream, ctx, d + 7);
+    uint32_t v = (uint32_t)(abs(d) - 8);
+    int k = ilog2(v + 1);
+    return sym_bits(o, stream, ctx, 15) + sym_bits(o, MULE_S_EAESC, 0, k) + k + 1;
+}
+
+/* Probe erd (mule_enc.h): after the allocations, each coded band's representation (q + d, a + d),
+ * d in -1..1, chosen by one Viterbi over the group's bands. A path carries its last energy (the
+ * prediction of the next one), its last residual (the energy context) and its last allocation (the
+ * frequency mode's reference); the allocation symbol costs the cheaper of its two modes, as in
+ * alloc_rd_trellis. The coefficients' bits and noise depend on d through the allocation class
+ * only: costed once per candidate, with the tails of the d = 0 path. */
+static void energy_rd(const mule_enc_params *pr, const frame_t *f, const state_t *s, ops_t *o,
+                      int c, int g, int *q, int *a, int inter_ok, int64_t tail1, int64_t tail2)
+{
+    const int *ap = s->aprev[c], *qp = s->qprev[c];
+    int alpha = g == 0 ? ALPHAS[f->ai] : 26;
+    double J[3], nJ[3];
+    int ns = 1, lq[3], lr[3], la[3], nlq[3], nlr[3], nla[3], back[NB][3], dl[NB][3];
+    J[0] = 0;
+    lq[0] = qp[0];
+    lr[0] = 0;
+    la[0] = ap[0];
+    int64_t t1 = tail1, t2 = tail2;
+    for (int b = 0; b < NB; b++) {
+        int coded = q[b] > MULE_QMIN && a[b] > 0, nd = 0, ds[3];
+        int ok = coded;
+        if (ok && f->type == 0)                 /* a sloped noise band reads its neighbours' q */
+            for (int nb = b - 1; nb <= b + 1; nb += 2)
+                if (nb >= MULE_NF_START && nb < NB && a[nb] == 0 && q[nb] > MULE_QMIN)
+                    ok = 0;
+        for (int d = -1; d <= 1; d++) {
+            if (d && !ok)
+                continue;
+            if (d && (a[b] + d < 1 || a[b] + d > MULE_AMAX || q[b] + d <= MULE_QMIN ||
+                      q[b] + d > MULE_QMAX))
+                continue;
+            if (d && pr->erd == 2 && (a[b] + d) / 3 != a[b] / 3)  /* the same coefficient contexts */
+                continue;
+            ds[nd++] = d;
+        }
+        double cb[3] = {0, 0, 0};               /* the coefficients: noise / mask + lambda bits */
+        if (coded) {
+            double mtq = band_mask(f, c, g, b) * f->tq[c];
+            if (!isfinite(mtq) || mtq <= 0) {
+                o->err = 2;
+                return;
+            }
+            int64_t z1 = t1, z2 = t2;
+            for (int k = 0; k < nd; k++) {
+                int qq = q[b] + ds[k], aa = a[b] + ds[k];
+                band_in in = {f->Y[c], &f->grp[g], b, f->type, inter_ok && s->along[c][b] > 0, 0,
+                              s->ylong[c], pow(2.0, qq / 4.0), 0.0, pr->tcq_lam, mtq, pr, NULL};
+                in.e = in.inter ? s->qlong[c][b] - qq + aa - s->along[c][b] : 0;
+                int64_t c1 = t1, c2 = t2;
+                double bits, noise;
+                band_code(&in, aa, &c1, &c2, o, 0, NULL, &bits, &noise, NULL, NULL);
+                if (o->err)
+                    return;
+                cb[k] = noise / mtq + pr->rd_lambda * bits;
+                if (ds[k] == 0) {
+                    z1 = c1;
+                    z2 = c2;
+                }
+            }
+            t1 = z1;
+            t2 = z2;
+        }
+        for (int k = 0; k < nd; k++) {
+            int qq = q[b] + ds[k], aa = a[b] + ds[k];
+            nJ[k] = 1e300;
+            for (int p = 0; p < ns; p++) {
+                if (J[p] >= 1e300)
+                    continue;
+                int pred = floor_div(alpha * qp[b] + (32 - alpha) * lq[p], 32);
+                int r = qq - pred;
+                int ctx = band_class(b) * 3 + (abs(lr[p]) < 2 ? abs(lr[p]) : 2);
+                double eb = signed_bits(o, MULE_S_ENERGY, ctx, r);
+                double bt = signed_bits(o, MULE_S_ALLOC, band_class(b) + 3, aa - ap[b]);
+                double bf = signed_bits(o, MULE_S_ALLOC, band_class(b), aa - (b ? la[p] : ap[0]));
+                double total = J[p] + cb[k] + pr->rd_lambda * (eb + (bt < bf ? bt : bf));
+                if (isfinite(total) && total < nJ[k] - TIE_EPS) {
+                    nJ[k] = total;
+                    back[b][k] = p;
+                    nlq[k] = qq;
+                    nlr[k] = r;
+                    nla[k] = aa;
+                }
+            }
+            dl[b][k] = ds[k];
+        }
+        int any = 0;
+        for (int k = 0; k < nd; k++) {
+            J[k] = nJ[k];
+            if (nJ[k] < 1e300) {
+                any = 1;
+                lq[k] = nlq[k];
+                lr[k] = nlr[k];
+                la[k] = nla[k];
+            }
+        }
+        if (!any) {
+            o->err = 2;
+            return;
+        }
+        ns = nd;
+    }
+    int k = 0;
+    for (int i = 1; i < ns; i++)
+        if (J[i] < J[k] - TIE_EPS)
+            k = i;
+    for (int b = NB - 1; b >= 0; b--) {
+        q[b] += dl[b][k];
+        a[b] += dl[b][k];
         k = back[b][k];
     }
 }
@@ -903,6 +1036,9 @@ static void encode_frame(const mule_enc_params *pr, const psy_t *psy_l, const ps
                         int v = q[b] - pr->nf_bias;
                         q[b] = v > MULE_QMIN + 1 ? v : MULE_QMIN + 1;
                     }
+            memcpy(s->anom[c], a, sizeof a);
+            if (pr->erd && pr->rd_lambda > 0 && o->mr)
+                energy_rd(pr, f, s, o, c, g, q, a, inter_ok, tail1, tail2);
             code_energies(f, s, o, c, g, q);
             code_allocations(pr, s, o, c, a);
             if (mule_enc_trace)                 /* band records: the figures (docs/blog) */
@@ -982,7 +1118,7 @@ static int params_ok(const mule_enc_params *pr)
            pr->stereo >= 0 && pr->stereo <= 2 && pr->spread_mode >= 0 && pr->spread_mode <= 3 &&
            (pr->group_mode == 0 || pr->group_mode == 1) &&
            pr->opa_mode >= 0 && pr->opa_mode <= 3 && pr->tg >= 0 && pr->tg <= 2 &&
-           (pr->alloc_trellis == 0 || pr->alloc_trellis == 1) &&
+           (pr->alloc_trellis == 0 || pr->alloc_trellis == 1) && (pr->erd >= 0 && pr->erd <= 4) &&
            (pr->fine_w == 1 || pr->fine_w == 2 || pr->fine_w == 4 || pr->fine_w == 8) &&
            pr->nf_bias >= 0 && pr->nf_bias <= INT_MAX + MULE_QMIN + 2 &&
            pr->rc_r0 > 0 && pr->rc_slope > 0 && pr->ton_scale > 0 &&
@@ -1067,6 +1203,7 @@ static int encode_ops(const double *pcm, int64_t L, const mule_enc_params *pr, i
                 for (int b = 0; b < NB; b++) {
                     s->qprev[c][b] = MULE_Q_RESET;
                     s->aprev[c][b] = MULE_A_RESET;
+                    s->anom[c][b] = MULE_A_RESET;
                 }
             s->lvalid[0] = s->lvalid[1] = 0;
             if (o.mr)

@@ -165,6 +165,17 @@ typedef struct {
      * the scale factors' trellis of exhale, after Aggarwal, Regunathan and Rose 2000; 0: off; a probe,
      * rejected on 26/11/2026: B9-REPORT.md 14) */
     int alloc_trellis;
+    /* probe (22/12/2026): the representation of each coded band chosen by RD. Its reconstruction
+     * depends on q - a only (and the inter-frame term on a - q), so (q + d, a + d), d in -1..1,
+     * decode the same band: one Viterbi over the group's bands picks d for the cheapest energy,
+     * allocation and coefficient symbols (noise / mask + rd_lambda bits). Not next to a sloped noise
+     * band, whose slope reads its neighbours' q. The allocation hysteresis compares the nominal
+     * allocations (before the shifts). The variants differ in how alloc_rd costs the allocation
+     * symbol: 1, the cheapest of its three representations against the coded previous allocation
+     * (biased: it coarsens the bass bands); 2, as 1 with d kept within the allocation class; 3,
+     * against the coded previous allocation (the candidate); 4, against the nominal previous
+     * allocation. 0: off (production, bit-exact). eval/results/ERD-PROBE.md. */
+    int erd;
 } mule_enc_params;
 
 /* Encoder calls share process-global work, allocation-cache and tracing state: serialize calls

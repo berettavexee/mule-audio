@@ -37,6 +37,7 @@ then `python eval/p4_compare.py eval/results/mytest.csv --base mule-v2 --vs mule
 | `aac_frames.py` | what an AAC-LC encoder decided, read from its frames: block types, short-window groups, bandwidth, M/S, zeroed bands, TNS filters, frame sizes (N-LOG) |
 | `spectro_compare.py` | spectrograms of several files side by side on one colour scale, MULE's band edges, `--diff` for the difference to the first (reads the files, writes a PNG) |
 | `envelope_diag.py` | the temporal envelope of the highs per band and frame, classed by MULE's decision (noise-filled, coded): where it is lost (N-LOG) |
+| `erd_probe.py` | the `erd` probe (each coded band's energy representation chosen by RD) against production `--bitrate`, at equal rate, with Zimtohrli's median over 3 s windows (ERD-PROBE) |
 | `gstpeaq-local.patch` | the local GstPEAQ changes these tools need (`PEAQ_MOVS`, `PEAQ_FRAMES`; LGPL-2 like GstPEAQ) |
 
 ## `archive/`

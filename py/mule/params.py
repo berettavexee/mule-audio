@@ -85,6 +85,7 @@ class Params:
     opa_ton_k: float = 0.0      # opa_mode 3: the masks' share moved by the frame's tonality (0: fixed)
     tns_k: float = 1.0          # long frames: masks lowered by tns_k dB per dB of TNS prediction gain (26/11/2026; 0: off)
     alloc_trellis: int = 0      # the allocations' RD choice as one Viterbi over the bands (0: band after band)
+    erd: int = 0                # probe: each coded band's (q + d, a + d) representation chosen by RD, variants 1-4 (0: off; ERD-PROBE.md)
 
 
 
