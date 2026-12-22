@@ -81,33 +81,66 @@ int tcq_viterbi_chain(const double *x, const double *w, const int *ac, int n, do
             nc[t] = 1e300;
             n1[t] = n2[t] = 0;
         }
+        /* The context of each survivor (its tails), then c times the rate of each candidate
+         * level for each context in use: computed once per coefficient, not per transition
+         * (the same arithmetic: cost[s] + cd + (c * r), the result to the bit). */
+        int sctx[MULE_TCQ_MAXS], used = 0;
         for (int s = 0; s < ns; s++) {
             if (cost[s] >= 1e300)
                 continue;
             int64_t mctx = 2 * t1[s] + t2[s];
             if (pm[i] >= 0)
                 mctx = (mctx + 3 * pm[i] + 1) >> 1;
-            const double *row = sc[ac[i]][nc_map(mctx)];
-            for (int br = 0; br < 2; br++) {
-                int j = mule_tcq_sub(s, br, mask);
-                int t = (2 * s + br) & (ns - 1);
+            sctx[s] = nc_map(mctx);
+            used |= 1 << sctx[s];
+        }
+        double cr[6][4][3];
+        for (int x6 = 0; x6 < 6; x6++) {
+            if (!(used >> x6 & 1))
+                continue;
+            const double *row = sc[ac[i]][x6];
+            for (int j = 0; j < 4; j++)
                 for (int d = 0; d < 3; d++) {
-                    if (!cv[j][d])
+                    if (!cv[j][d]) {            /* no such level: never chosen */
+                        cr[x6][j][d] = INFINITY;
                         continue;
+                    }
                     double r = row[cx_[j][d]];
                     if (cesc_[j][d])
                         r += ce[j][d];
                     if (cs[j][d])
                         r += 1;
-                    double cc = cost[s] + cd[j][d] + c * r;
-                    if (cc < nc[t]) {
-                        nc[t] = cc;
-                        back[i][t] = s;
-                        lev[i][t] = ck[j][d];
-                        n1[t] = cm[j][d];
-                        n2[t] = t1[s];
+                    cr[x6][j][d] = c * r;
+                }
+        }
+        /* By target state: t = (2 s + br) mod ns has the two predecessors t >> 1 and
+         * (t >> 1) + ns/2, branch t & 1. Their candidates are compared in the order of a loop
+         * over s, br, d (the same strict minimum, the same ties), the survivor written once. */
+        for (int t = 0; t < ns; t++) {
+            int br = t & 1, bs = -1, bj = 0, bd = 0;
+            double best = 1e300;
+            for (int h = 0; h < 2; h++) {
+                int s = (t >> 1) + h * (ns >> 1);
+                if (cost[s] >= 1e300)
+                    continue;
+                int j = mule_tcq_sub(s, br, mask);
+                const double *crs = cr[sctx[s]][j];
+                for (int d = 0; d < 3; d++) {
+                    double cc = cost[s] + cd[j][d] + crs[d];
+                    if (cc < best) {
+                        best = cc;
+                        bs = s;
+                        bj = j;
+                        bd = d;
                     }
                 }
+            }
+            if (bs >= 0) {
+                nc[t] = best;
+                back[i][t] = bs;
+                lev[i][t] = ck[bj][bd];
+                n1[t] = cm[bj][bd];
+                n2[t] = t1[bs];
             }
         }
         int reachable = 0;
