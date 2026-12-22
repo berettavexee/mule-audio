@@ -880,8 +880,12 @@ static void synth(mule_dec *d, int type)
 /* A Q24 accumulator value as a 16-bit sample: rounded, saturated. */
 static int16_t to_sample(int32_t v)
 {
-    int64_t s = ((int64_t)v + (1 << 8)) >> 9;
-    return (int16_t)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s));
+    /* 32-bit only: an int64 shift costs ~2 % of decode time on the Cortex-M3. */
+    if (v >= 32768 * 512 - 256)                 /* (v + 256) >> 9 would exceed 32767 */
+        return 32767;
+    if (v < -32768 * 512 - 256)                 /* ... or fall below -32768 */
+        return -32768;
+    return (int16_t)((v + (1 << 8)) >> 9);      /* no overflow in this range */
 }
 
 /* ---------------- frame decoding ---------------- */
